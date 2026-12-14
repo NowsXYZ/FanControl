@@ -269,7 +269,8 @@ public final class Daemon {
     private func handle(_ req: WebServer.Request) -> WebServer.Response {
         switch (req.method, req.path) {
         case ("GET", "/"), ("GET", "/index.html"):
-            return .init(contentType: "text/html; charset=utf-8", body: Data(Dashboard.html.utf8))
+            return .init(contentType: "text/html; charset=utf-8",
+                         body: Data(Dashboard.html.replacingOccurrences(of: "__FC_VERSION__", with: fanControlVersion).utf8))
         case ("GET", "/api/status"):
             statusLock.lock(); let s = status; statusLock.unlock()
             return .json(s)

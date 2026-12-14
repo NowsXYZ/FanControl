@@ -108,7 +108,7 @@ if [[ $NOTARIZE == 1 ]]; then
   notarize "$DMG"
   xcrun stapler validate "$DMG"
   spctl -a -t open --context context:primary-signature -v "$DMG"
-  shasum -a 256 "$DMG" > "$DMG.sha256"
+  (cd "$(dirname "$DMG")" && shasum -a 256 "$(basename "$DMG")" > "$(basename "$DMG").sha256")
 else
   echo "==> notarization skipped (no credentials; see header of this script)"
 fi

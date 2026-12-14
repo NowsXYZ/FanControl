@@ -12,12 +12,12 @@ enum Dashboard {
 <style>
 :root {
   --bg: #f6f6f4; --panel: #ffffff; --ink: #1d1d1b; --muted: #6b6b66; --line: #e4e3de; --grid: #ecebe6; --soft: #f1f0ec;
-  --cpu: #ff2d20; --cpu_avg: #ff9500; --gpu: #0a6cff; --gpu_avg: #00b7ff; --ssd: #12b886; --battery: #b23cf0; --fan: #ff2d78;
+  --cpu: #ff1f1f; --cpu_avg: #ff8a00; --gpu: #0057ff; --gpu_avg: #00b4ff; --ssd: #00c853; --battery: #aa00ff; --fan: #ff0090;
   --on: #2b8a3e; --warn: #c92a2a; --accent: #0a6cff;
 }
 @media (prefers-color-scheme: dark) {
   :root { --bg: #161615; --panel: #1f1f1d; --ink: #ecebe6; --muted: #9a9993; --line: #33322f; --grid: #2a2927; --soft: #262624;
-    --cpu: #ff453a; --cpu_avg: #ffb020; --gpu: #3d8bff; --gpu_avg: #40d4ff; --ssd: #30e0a0; --battery: #d070ff; --fan: #ff4f8f; --accent: #3d8bff; }
+    --cpu: #ff3b3b; --cpu_avg: #ffa000; --gpu: #2f7bff; --gpu_avg: #1ad1ff; --ssd: #00e676; --battery: #c46bff; --fan: #ff2ea6; --accent: #3d8bff; }
 }
 * { box-sizing: border-box; }
 html, body { height: 100%; }
@@ -194,12 +194,13 @@ const I18N = {
 const params = new URLSearchParams(location.search);
 let lang = params.get("lang") || localStorage.getItem("fc.lang") || (navigator.language.startsWith("zh") ? "zh" : "en");
 if (!I18N[lang]) lang = "en";
+const PAGE_VERSION = "__FC_VERSION__";
 const embedded = params.has("lang"); // inside the app: the app menu owns the language
 const t = (k, ...a) => { const v = I18N[lang][k] ?? I18N.en[k] ?? k; return typeof v === "function" ? v(...a) : v; };
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 const css = getComputedStyle(document.documentElement);
-const PALETTE = ["#ff6a00", "#00c2c7", "#e6007e", "#7048ff", "#5bd100", "#ffc400", "#0090ff", "#ff3d9a"];
+const PALETTE = ["#ff6d00", "#00e5ff", "#ff00c8", "#6a00ff", "#64dd17", "#ffd600", "#0091ff", "#ff1744"];
 const GROUP_ORDER = ["cpu", "cpu_avg", "gpu", "gpu_avg", "ssd", "battery"];
 const locale = () => lang === "zh" ? "zh-CN" : "en-GB";
 const label = k => GROUP_ORDER.includes(k) ? t(k) : k === "fan" ? t("fan") : k;
@@ -328,18 +329,34 @@ function draw() {
   }
 
   const gap = interval * 3;
-  const line = (k, get, yf, dash) => {
-    g.strokeStyle = color(k); g.lineWidth = k === "fan" ? 1.75 : 2.25; g.lineJoin = "round"; g.setLineDash(dash || []); g.beginPath();
-    let prev = null;
+  // Each temperature line gets a soft same-colour gradient underneath so the colours read strongly.
+  const line = (k, get, yf, dash, fill) => {
+    const c = color(k);
+    const segs = [];
+    let cur = null, prev = null;
     for (const s of data) {
-      const v = get(s); if (v == null) { prev = null; continue; }
-      const x = X(s.t), y = yf(v);
-      if (prev == null || s.t - prev > gap) g.moveTo(x, y); else g.lineTo(x, y);
+      const v = get(s); if (v == null) { prev = null; cur = null; continue; }
+      if (cur == null || s.t - prev > gap) { cur = []; segs.push(cur); }
+      cur.push([X(s.t), yf(v)]);
       prev = s.t;
     }
+    if (fill) {
+      const grad = g.createLinearGradient(0, pad.t, 0, pad.t + h);
+      grad.addColorStop(0, c + "38"); grad.addColorStop(1, c + "00");
+      g.fillStyle = grad;
+      for (const seg of segs) {
+        if (seg.length < 2) continue;
+        g.beginPath(); g.moveTo(seg[0][0], pad.t + h);
+        for (const [x, y] of seg) g.lineTo(x, y);
+        g.lineTo(seg[seg.length - 1][0], pad.t + h); g.closePath(); g.fill();
+      }
+    }
+    g.strokeStyle = c; g.lineWidth = k === "fan" ? 2 : 2.75; g.lineJoin = "round"; g.lineCap = "round"; g.setLineDash(dash || []);
+    g.beginPath();
+    for (const seg of segs) seg.forEach(([x, y], i) => i ? g.lineTo(x, y) : g.moveTo(x, y));
     g.stroke(); g.setLineDash([]);
   };
-  for (const k of tempKeys) line(k, s => s.temps[k], Y);
+  for (const k of tempKeys) line(k, s => s.temps[k], Y, null, tempKeys.length <= 6);
   if (showFan) line("fan", s => s.fans.length ? Math.max(...s.fans) : null, YF, [4, 3]);
 
   const tip = $("tip");
@@ -381,6 +398,8 @@ async function load() {
   try {
     const [st, hist] = await Promise.all([fetch("/api/status").then(r => r.json()), fetch("/api/history?minutes=" + minutes).then(r => r.json())]);
     const first = !status;
+    // The service was upgraded underneath us: load the matching page.
+    if (st.version && st.version !== PAGE_VERSION && !dirty) { location.reload(); return; }
     status = st; data = hist; interval = st.interval || 10;
     renderStatus(); draw();
     if (first) fillSensorPicker();

@@ -196,7 +196,8 @@ public struct Config: Codable, Equatable {
     /// Pretty JSON as written to disk (keys in a human-friendly order, UTF-8 unescaped).
     public func encoded() throws -> Data {
         let enc = JSONEncoder()
-        enc.outputFormatting = [.prettyPrinted, .withoutEscapingSlashes]
+        // Sorted keys: JSONEncoder does not keep declaration order, and a stable order keeps diffs readable.
+        enc.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
         var d = try enc.encode(self)
         d.append(0x0a)
         return d

@@ -112,7 +112,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
             webView = web
             web.pageZoom = CGFloat(UserDefaults.standard.double(forKey: Self.zoomKey))
         }
-        webView?.load(URLRequest(url: dashboardURL(tab: tab)))
+        // Never reuse a cached page: the service may have been upgraded since the last load.
+        webView?.load(URLRequest(url: dashboardURL(tab: tab), cachePolicy: .reloadIgnoringLocalAndRemoteCacheData))
         window?.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
     }
@@ -256,7 +257,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
         rebuildMenu()
         if window?.isVisible == true {
             let tab = webView?.url?.fragment
-            webView?.load(URLRequest(url: dashboardURL(tab: tab)))
+            webView?.load(URLRequest(url: dashboardURL(tab: tab), cachePolicy: .reloadIgnoringLocalAndRemoteCacheData))
         }
     }
 
