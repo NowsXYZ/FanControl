@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>Label</key><string>xyz.nows.fancontrol.privileged</string>
+	<key>ProgramArguments</key>
+	<array>
+		<string>/Applications/FanControl.app/Contents/MacOS/fanctl</string>
+		<string>run</string>
+		<string>--config</string>
+		<string>/Library/Application Support/FanControl/config.json</string>
+	</array>
+	<key>RunAtLoad</key><true/>
+	<key>KeepAlive</key><true/>
+	<key>ThrottleInterval</key><integer>10</integer>
+	<key>StandardOutPath</key><string>/Library/Logs/FanControl.log</string>
+	<key>StandardErrorPath</key><string>/Library/Logs/FanControl.log</string>
+</dict>
+</plist>

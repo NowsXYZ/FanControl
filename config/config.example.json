@@ -1,0 +1,41 @@
+{
+  "interval": 10,
+  "historyHours": 24,
+  "idle": "auto",
+  "web": { "enabled": true, "host": "127.0.0.1", "port": 9876 },
+  "rules": [
+    {
+      "name": "CPU 或 GPU 高温",
+      "when": { "any": [
+        { "sensor": "cpu", "above": 88, "until": 72 },
+        { "sensor": "gpu", "above": 80, "until": 65 }
+      ] },
+      "fan": { "percent": 55 }
+    },
+    {
+      "name": "CPU 与 GPU 同时持续高负载",
+      "when": { "all": [
+        { "sensor": "cpu_avg", "above": 70, "until": 60 },
+        { "sensor": "gpu_avg", "above": 60, "until": 52 }
+      ] },
+      "fan": { "rpm": 3000 }
+    },
+    {
+      "name": "SSD 过热",
+      "when": { "sensor": "ssd", "above": 60, "until": 50 },
+      "fan": { "percent": 45 }
+    },
+    {
+      "name": "紧急降温",
+      "when": { "any": [
+        { "sensor": "cpu", "above": 98, "until": 85 },
+        { "sensor": "gpu", "above": 95, "until": 85 },
+        { "all": [
+          { "sensor": "ssd", "above": 65, "until": 55 },
+          { "sensor": "cpu_avg", "above": 80, "until": 70 }
+        ] }
+      ] },
+      "fan": { "percent": 100 }
+    }
+  ]
+}

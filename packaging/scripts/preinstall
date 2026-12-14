@@ -1,0 +1,4 @@
+#!/bin/sh
+# Stop a previous daemon so the binary can be replaced; it restores fan auto mode on exit.
+launchctl bootout system/xyz.nows.fancontrol.privileged 2>/dev/null || true
+exit 0
