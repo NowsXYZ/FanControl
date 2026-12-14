@@ -28,7 +28,7 @@ Mac mini / MacBook 温度监控 + 规则化风扇控制（Apple Silicon 与 Inte
 | 日志 | `/Library/Logs/FanControl.log` | |
 | CLI | `/usr/local/bin/fanctl` → App 内的 `fanctl` | 服务首次运行时创建 |
 
-面板地址：<http://127.0.0.1:9876/>（App 窗口里显示的就是它）。
+App 窗口是原生界面（SwiftUI + Swift Charts）。它通过后台服务在本机 `127.0.0.1:9876` 上提供的 JSON 接口（`/api/status`、`/api/history`、`/api/config`）读取数据、保存规则；这个接口只监听本机，没有网页。
 
 卸载：菜单栏图标 › 停用后台服务…，再把 App 拖进废纸篓。（App 已删除时可用仓库里的 `sudo sh packaging/uninstall.sh [--purge]`。）
 
