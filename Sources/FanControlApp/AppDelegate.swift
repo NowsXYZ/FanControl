@@ -10,6 +10,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
     private let source = StatusSource()
     private var status = LiveStatus()
     private var timer: Timer?
+    private let updater = UpdateController()
 
     private static let showTempKey = "showTemperatureInMenuBar"
     private static let zoomKey = "dashboardZoom"
@@ -32,7 +33,41 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
         timer = Timer.scheduledTimer(withTimeInterval: 10, repeats: true) { [weak self] _ in self?.refresh() }
 
         if startHidden { NSApp.setActivationPolicy(.accessory) } else { showWindow() }
+        updater.isIdle = { [weak self] in self?.window?.isVisible != true }
+        updater.onStateChange = { [weak self] in self?.rebuildMenu() }
+        // Register the root daemon (first launch asks for approval in System Settings).
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in self?.registerHelper(userInitiated: false) }
     }
+
+    // MARK: Background service
+
+    @objc private func registerHelperFromMenu() { registerHelper(userInitiated: true) }
+
+    private func registerHelper(userInitiated: Bool) {
+        let before = HelperService.state
+        if let msg = HelperService.ensureRegistered() {
+            // Only nag once per launch unless asked; System Settings has already been opened.
+            if userInitiated || before == .notRegistered { alert("需要允许后台服务", msg) }
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in self?.refresh() }
+        rebuildMenu()
+    }
+
+    @objc private func uninstallHelper() {
+        let a = NSAlert()
+        a.messageText = "停用风扇控制服务？"
+        a.informativeText = "风扇会交还给 macOS 自动控制，规则不再生效。配置文件会保留。"
+        a.addButton(withTitle: "停用")
+        a.addButton(withTitle: "取消")
+        NSApp.activate(ignoringOtherApps: true)
+        guard a.runModal() == .alertFirstButtonReturn else { return }
+        if let msg = HelperService.unregister() { alert("停用失败", msg) }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in self?.refresh() }
+    }
+
+    @objc private func checkForUpdates() { updater.checkForUpdates() }
+    @objc private func installUpdate() { updater.installNow() }
+    @objc private func toggleAutoUpdate() { updater.autoUpdate.toggle(); rebuildMenu() }
 
     // Closing the window must not quit: we live on in the menu bar.
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
@@ -97,7 +132,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
         <html><body style="font:15px -apple-system,sans-serif;color:#555;display:flex;align-items:center;justify-content:center;height:90vh;text-align:center">
         <div><h2 style="color:#222">后台服务未运行</h2>
         <p>无法连接 \(url)</p>
-        <p>请运行安装包 FanControl.pkg，或在终端执行：<br><code>sudo launchctl kickstart -k system/xyz.nows.fancontrol.privileged</code></p>
+        <p>请在 系统设置 › 通用 › 登录项与扩展 中允许 FanControl，<br>或点击菜单栏风扇图标 › <b>启用后台服务…</b></p>
         <p>日志：/Library/Logs/FanControl.log</p></div></body></html>
         """, baseURL: nil)
     }
@@ -110,6 +145,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
             self.status = s
             self.updateButton()
             self.rebuildMenu()
+            self.updater.tick()
         }
     }
 
@@ -160,11 +196,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
         m.addItem(item("打开面板", #selector(showWindow), key: "o"))
         m.addItem(item("编辑规则…", #selector(editConfig), key: ","))
         m.addItem(item("查看日志", #selector(openLog)))
+        switch HelperService.state {
+        case .notRegistered: m.addItem(item("启用后台服务…", #selector(registerHelperFromMenu)))
+        case .requiresApproval: m.addItem(item("在系统设置中允许后台服务…", #selector(registerHelperFromMenu)))
+        case .enabled: m.addItem(item("停用后台服务…", #selector(uninstallHelper)))
+        }
 
         m.addItem(.separator())
         let showTemp = item("菜单栏显示 CPU 温度", #selector(toggleShowTemp))
         showTemp.state = UserDefaults.standard.bool(forKey: Self.showTempKey) ? .on : .off
         m.addItem(showTemp)
+        let auto = item("自动更新", #selector(toggleAutoUpdate))
+        auto.state = updater.autoUpdate ? .on : .off
+        m.addItem(auto)
+        if let v = updater.stagedVersion {
+            m.addItem(item("安装更新 \(v) 并重启", #selector(installUpdate)))
+        } else {
+            m.addItem(item(updater.isChecking ? "正在检查更新…" : "检查更新…", updater.isChecking ? nil : #selector(checkForUpdates)))
+        }
         let login = item("登录时启动", #selector(toggleLogin))
         login.state = SMAppService.agent(plistName: Self.loginAgent).status == .enabled ? .on : .off
         m.addItem(login)

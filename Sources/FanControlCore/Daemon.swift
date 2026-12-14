@@ -33,6 +33,7 @@ public final class Daemon {
         var unknownSensors: [String] = []
         var lastError: String?
         var sensors: [SensorReading] = []
+        var version = fanControlVersion
     }
 
     struct RuleView: Encodable { let name: String; let when: String; let fan: String; let fans: [Int]?; let active: Bool }
@@ -54,12 +55,16 @@ public final class Daemon {
     private var applied: [Int: Double?] = [:]
     private var tookControl = false
     private var lastLoggedError: String?
+    /// Stamp of our executable at launch; when an app update replaces it we exit and launchd
+    /// (KeepAlive) starts the new binary.
+    private let binaryStamp = DaemonSetup.fileStamp(DaemonSetup.executableURL)
 
     private let statusLock = NSLock()
     private var status = Status()
 
     public init(_ opts: Options) throws {
         self.opts = opts
+        if !opts.dryRun { DaemonSetup.prepare(configPath: opts.configPath) }
         smc = try SMC()
         reader = SensorReader(smc: smc)
         fans = FanController(smc: smc)
@@ -79,7 +84,7 @@ public final class Daemon {
     }
 
     public func run() -> Never {
-        log("fanctl daemon: \(fans.count) fan(s), interval \(config.interval)s, \(engine.rules.count) rule(s)\(opts.dryRun ? ", DRY RUN" : "")")
+        log("fanctl \(fanControlVersion) daemon: \(fans.count) fan(s), interval \(config.interval)s, \(engine.rules.count) rule(s)\(opts.dryRun ? ", DRY RUN" : "")")
         if !opts.dryRun && geteuid() != 0 { log("warning: not running as root, fan writes will fail (use --dry-run to only monitor)") }
         for r in engine.rules { log("rule \"\(r.name)\": \(r.when.text) -> \(r.fan.text)") }
 
@@ -143,6 +148,10 @@ public final class Daemon {
     }
 
     private func tick() {
+        if let stamp = binaryStamp, let now = DaemonSetup.fileStamp(DaemonSetup.executableURL), now != stamp {
+            log("executable was updated, restarting into the new version")
+            shutdown(SIGTERM)
+        }
         reloadConfig()
         let snap = reader.read()
         let values = snap.allValues

@@ -7,32 +7,46 @@ Mac mini / MacBook 温度监控 + 规则化风扇控制（Apple Silicon 与 Inte
 - 每 10 秒采样一次（可配置），在面板里画温度 + 风扇转速曲线，保留 24 小时
 - 菜单栏风扇图标：显示 CPU 温度；规则生效时图标变橙色
 - 关闭主窗口后 Dock 图标消失，只留菜单栏图标；后台服务（root）继续执行规则
+- 从 GitHub Releases 自动更新
 
-## 组成
+## 安装
+
+1. 从 [Releases](https://github.com/ifconfiger/FanControl/releases/latest) 下载 `FanControl-x.y.z.dmg`，把 FanControl 拖入“应用程序”并打开。
+2. 首次运行会打开 **系统设置 › 通用 › 登录项与扩展**，在“允许在后台”里打开 FanControl（风扇控制服务需要 root）。
+3. 完成。之后的版本自动更新（见下）。
+
+> 如果在用 Macs Fan Control / TG Pro 等工具，请先退出它们，否则两边会抢着改风扇。
 
 | 部件 | 位置 | 说明 |
 | --- | --- | --- |
 | `FanControl.app` | `/Applications` | 菜单栏 + 面板窗口（bundle id `xyz.nows.fancontrol`） |
-| `fanctl` | `FanControl.app/Contents/MacOS/fanctl`，软链到 `/usr/local/bin/fanctl` | CLI 与后台控制循环 |
-| 后台服务 | `/Library/LaunchDaemons/xyz.nows.fancontrol.privileged.plist` | 以 root 运行 `fanctl run`，写 SMC 需要 root |
-| 配置 | `/Library/Application Support/FanControl/config.json` | admin 组可写，修改后自动生效 |
+| 后台服务 | App 内 `Contents/MacOS/fanctl`，用 `SMAppService` 注册为 `xyz.nows.fancontrol.privileged` | 以 root 运行 `fanctl run`，写 SMC 需要 root |
+| 配置 | `/Library/Application Support/FanControl/config.json` | 首次启动自动生成；admin 组可写，修改后自动生效 |
 | 曲线数据 | `/Library/Application Support/FanControl/history.jsonl` | |
 | 日志 | `/Library/Logs/FanControl.log` | |
+| CLI | `/usr/local/bin/fanctl` → App 内的 `fanctl` | 服务首次运行时创建 |
 
 面板地址：<http://127.0.0.1:9876/>（App 窗口里显示的就是它）。
 
-## 安装
+卸载：菜单栏图标 › 停用后台服务…，再把 App 拖进废纸篓。（App 已删除时可用仓库里的 `sudo sh packaging/uninstall.sh [--purge]`。）
 
-```sh
-scripts/build.sh            # 生成 dist/FanControl.app 与 dist/FanControl-<version>.pkg
-sudo installer -pkg dist/FanControl-0.1.0.pkg -target /
-```
+## 自动更新
 
-或双击 pkg。安装后服务立即启动，App 自动打开。
+与 OpenConnectGUI 相同的机制：App 每 6 小时查询 GitHub Releases 的最新版本（tag `main-vX.Y.Z`），在后台下载 dmg，
+校验它是同一个 App、对应版本、且由**同一开发团队的 Developer ID** 签名后，在主窗口关闭时（或退出 App 时）替换自身并重启。
+后台服务的二进制在 App 包内：App 更新后它发现自身文件变化会自动退出，由 launchd 拉起新版本，无需再次授权。
+菜单栏里可以关闭“自动更新”，或手动“检查更新…”。
 
-> **注意**：如果在用 Macs Fan Control / TG Pro 等工具，请先退出它们，否则两边会抢着改风扇。
+## 发布
 
-卸载：`sudo sh /Applications/FanControl.app/Contents/Resources/uninstall.sh [--purge]`
+1. 修改 `Sources/FanControlCore/Version.swift` 里的版本号并提交。
+2. 打 tag 并推送：`git tag main-v0.3.0 && git push origin main-v0.3.0`。
+3. GitHub Actions（`.github/workflows/release.yml`）用 Developer ID 签名、生成 dmg、公证并创建 Release。需要仓库 secrets：
+   `APPLE_SIGN_P12`（Developer ID Application 证书 p12 的 base64）、`APPLE_SIGN_PASSWORD`、
+   `APPLE_NOTARY_KEY`（App Store Connect API `.p8` 内容或其 base64）、`APPLE_NOTARY_KEY_ID`、`APPLE_NOTARY_ISSUER`。
+
+本地打包：`scripts/build.sh` 自动使用钥匙串里的 Developer ID Application 证书签名；配置了公证凭据
+（`xcrun notarytool store-credentials notary ...` 保存的 profile，或上面的 `APPLE_NOTARY_*` 环境变量）时会同时公证。
 
 ## 规则配置
 
@@ -92,6 +106,8 @@ swift build && swift test
 ```
 
 App 图标与菜单栏图标都由 `Sources/FanControlApp/FanGlyph.swift` 用代码绘制，`scripts/build.sh` 构建时生成 `AppIcon.icns`。
+
+注意：后台服务（SMAppService）与自动更新都要求 Developer ID 签名；ad-hoc 构建只能用 `fanctl run --dry-run` 或 `sudo fanctl run` 手动测试。
 
 ### 实现说明
 
