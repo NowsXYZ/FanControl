@@ -1,2 +1,2 @@
 /// Release version. scripts/build.sh reads it from here.
-public let fanControlVersion = "0.3.4"
+public let fanControlVersion = "0.3.5"

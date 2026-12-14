@@ -21,7 +21,7 @@ final class DashboardModel: ObservableObject {
     @Published var hidden: Set<String> {
         didSet { UserDefaults.standard.set(Array(hidden), forKey: "chartHidden") }
     }
-    @Published var serviceConfig: ServiceConfig?
+    @Published var serviceConfig: ConfigView?
 
     private var timer: Timer?
     private var lastSampleTime: Double = 0

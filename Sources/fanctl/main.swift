@@ -2,8 +2,6 @@ import FanControlCore
 import Foundation
 
 let version = fanControlVersion
-let defaultConfig = "/Library/Application Support/FanControl/config.json"
-let defaultDataDir = "/Library/Application Support/FanControl"
 
 let usage = """
 fanctl \(version) — Mac 温度监控与风扇规则控制
@@ -15,10 +13,10 @@ fanctl \(version) — Mac 温度监控与风扇规则控制
   fanctl auto [--fan i]               交还给 macOS 自动控制（需要 root）
   fanctl check [--config path]        校验配置，并用当前温度试算规则
   fanctl run [--config path] [--data dir] [--dry-run] [--port n]
-                                      运行控制循环 + 网页曲线（默认 http://127.0.0.1:9876）
+                                      运行控制循环（App 通过 127.0.0.1:9876 读取数据）
   fanctl version
 
-默认配置: \(defaultConfig)
+默认配置: \(Paths.config)
 """
 
 func fail(_ msg: String, code: Int32 = 1) -> Never {
@@ -114,7 +112,7 @@ case "auto":
     }
 
 case "check":
-    let path = option("--config") ?? defaultConfig
+    let path = option("--config") ?? Paths.config
     let config: Config
     do { config = try Config.load(path) } catch { fail("\(error)") }
     let snap = SensorReader(smc: openSMC()).read()
@@ -136,8 +134,8 @@ case "check":
 
 case "run":
     let opts = Daemon.Options(
-        configPath: option("--config") ?? defaultConfig,
-        dataDir: option("--data") ?? (geteuid() == 0 ? defaultDataDir : nil),
+        configPath: option("--config") ?? Paths.config,
+        dataDir: option("--data") ?? (geteuid() == 0 ? Paths.dataDir : nil),
         dryRun: flag("--dry-run"),
         portOverride: option("--port").map { s -> UInt16 in guard let p = UInt16(s) else { fail("bad port \(s)") }; return p }
     )

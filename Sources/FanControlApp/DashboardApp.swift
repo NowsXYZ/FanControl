@@ -8,7 +8,6 @@ import SwiftUI
 enum DashboardIPC {
     /// object: tab name ("chart" / "rules") or "" to just bring the window forward.
     static let show = Notification.Name("xyz.nows.fancontrol.dashboard.show")
-    static let language = Notification.Name("xyz.nows.fancontrol.dashboard.language")
     static let quitAll = Notification.Name("xyz.nows.fancontrol.quit")
     /// The updater lives in the menu bar process.
     static let checkUpdates = Notification.Name("xyz.nows.fancontrol.checkUpdates")
@@ -95,14 +94,6 @@ final class DashboardAppDelegate: NSObject, NSApplicationDelegate, NSWindowDeleg
                 if let s = n.object as? String, let t = DashboardTab(rawValue: s) { self?.nav.tab = t }
                 self?.window.makeKeyAndOrderFront(nil)
                 NSApp.activate(ignoringOtherApps: true)
-            }
-        }
-        dnc.addObserver(forName: DashboardIPC.language, object: nil, queue: .main) { [weak self] _ in
-            MainActor.assumeIsolated {
-                UserDefaults.standard.synchronize()
-                guard let self else { return }
-                self.hosting.rootView = self.makeRoot()
-                self.installMainMenu()
             }
         }
     }

@@ -1,3 +1,4 @@
+import FanControlCore
 import AppKit
 import ServiceManagement
 import SwiftUI
@@ -35,7 +36,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         statusItem.button?.toolTip = "FanControl"
         rebuildMenu()
         refresh()
-        timer = Timer.scheduledTimer(withTimeInterval: 10, repeats: true) { [weak self] _ in self?.refresh() }
+        timer = Timer.scheduledTimer(withTimeInterval: 10, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.refresh() }
+        }
 
         if !startHidden { openDashboard() }
         updater.isIdle = { [weak self] in self?.dashboard.isRunning != true }
@@ -94,12 +97,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     // MARK: Menu bar
 
     private func refresh() {
-        source.fetch { [weak self] s in
-            guard let self else { return }
-            self.status = s
-            self.updateButton()
-            self.rebuildMenu()
-            self.updater.tick()
+        Task {
+            status = await source.fetch()
+            updateButton()
+            rebuildMenu()
+            updater.tick()
         }
     }
 
@@ -136,7 +138,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if status.fans.isEmpty && !temps.isEmpty { m.addItem(item(tr("本机没有风扇", "This Mac has no fans"))) }
 
         m.addItem(.separator())
-        if status.daemonRunning {
+        if status.serviceRunning {
             let active = status.active
             m.addItem(item(active.isEmpty ? tr("规则：未触发（macOS 自动控制）", "Rules: none active (macOS controls the fan)") : tr("生效规则：", "Active rules: ") + active.joined(separator: tr("、", ", "))))
             if status.dryRun { m.addItem(item(tr("只读模式 (dry-run)", "Monitor only (dry-run)"))) }
@@ -190,7 +192,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     @objc private func editRules() { showWindow(tab: .rules) }
 
     @objc private func openLog() {
-        NSWorkspace.shared.open(URL(fileURLWithPath: "/Library/Logs/FanControl.log"))
+        NSWorkspace.shared.open(URL(fileURLWithPath: Paths.log))
     }
 
     @objc private func setLanguage(_ sender: NSMenuItem) {

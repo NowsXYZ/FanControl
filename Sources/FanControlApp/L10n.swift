@@ -32,9 +32,6 @@ enum L10n {
             return (global ?? Locale.preferredLanguages).first?.hasPrefix("zh") ?? false
         }
     }
-
-    /// Code passed to the dashboard (?lang=).
-    static var code: String { isChinese ? "zh" : "en" }
 }
 
 /// Pick the string for the current language.

@@ -133,6 +133,9 @@ struct SensorCatalog {
 
     func item(_ id: String) -> SensorItem? { byID[id] }
 
+    /// Whether this Mac has the sensor (always true before the first reading arrives).
+    func knows(_ id: String) -> Bool { items.isEmpty || SensorGroup.all.contains(id) || byID[id] != nil }
+
     /// Display name for a group name or raw id.
     func name(_ id: String, short: Bool = false) -> String {
         if SensorGroup.all.contains(id) { return short ? SensorGroup.short(id) : SensorGroup.name(id) }

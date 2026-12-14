@@ -1,43 +1,11 @@
 import FanControlCore
 import Foundation
 
-/// JSON API of the root service (fanctl run) on localhost.
-struct ServiceStatus: Decodable {
-    var time: Double
-    var temps: [String: Double]
-    var fans: [FanInfo]
-    var active: [String]
-    var interval: Double
-    var dryRun: Bool
-    var lastError: String?
-    var configError: String?
-    var unknownSensors: [String]?
-    var sensors: [SensorReading]
-    var version: String?
-}
-
-struct ServiceConfig: Decodable {
-    var config: Config
-    var path: String
-    var writable: Bool
-    var groups: [String]
-    var sensors: [SensorReading]
-    var fans: [FanInfo]
-}
-
-struct SaveResult: Decodable {
-    var ok: Bool
-    var error: String?
-    var unknownSensors: [String]?
-    var wouldTrigger: [String]?
-}
-
+/// Client for the root service's loopback JSON API (types in FanControlCore/API.swift).
 enum ServiceAPI {
-    static let configPath = "/Library/Application Support/FanControl/config.json"
-
     static var baseURL: URL {
         if let p = ProcessInfo.processInfo.environment["FANCONTROL_URL"], let u = URL(string: p) { return u }  // testing
-        let web = (try? Config.load(configPath))?.web ?? WebConfig()
+        let web = (try? Config.load(Paths.config))?.web ?? WebConfig()
         let host = (web.host == "0.0.0.0" || web.host == "*") ? "127.0.0.1" : web.host
         return URL(string: "http://\(host):\(web.port)/")!
     }
@@ -56,7 +24,7 @@ enum ServiceAPI {
     }
 
     static func status() async throws -> ServiceStatus { try await get("api/status", ServiceStatus.self) }
-    static func config() async throws -> ServiceConfig { try await get("api/config", ServiceConfig.self) }
+    static func config() async throws -> ConfigView { try await get("api/config", ConfigView.self) }
 
     static func history(minutes: Int) async throws -> [Sample] {
         var c = URLComponents(url: baseURL.appendingPathComponent("api/history"), resolvingAgainstBaseURL: false)!

@@ -7,7 +7,7 @@ public func log(_ msg: String) {
 }
 
 /// The control loop: sample sensors every `interval`, evaluate rules, drive fans, record history,
-/// and serve the dashboard. Hands fans back to macOS on exit.
+/// and serve the JSON API the app reads. Hands fans back to macOS on exit.
 public final class Daemon {
     public struct Options {
         public var configPath: String
@@ -18,26 +18,6 @@ public final class Daemon {
             self.configPath = configPath; self.dataDir = dataDir; self.dryRun = dryRun; self.portOverride = portOverride
         }
     }
-
-    struct Status: Encodable {
-        var time: Double = 0
-        var temps: [String: Double] = [:]
-        var fans: [FanInfo] = []
-        var active: [String] = []
-        var desired: [Int: Double?] = [:]
-        var rules: [RuleView] = []
-        var interval: Double = 10
-        var dryRun = false
-        var configPath = ""
-        var configError: String?
-        var unknownSensors: [String] = []
-        var lastError: String?
-        var fixed: String?
-        var sensors: [SensorReading] = []
-        var version = fanControlVersion
-    }
-
-    struct RuleView: Encodable { let name: String; let when: String; let fan: String; let fans: [Int]?; let active: Bool }
 
     private let opts: Options
     private let smc: SMC
@@ -61,7 +41,7 @@ public final class Daemon {
     private let binaryStamp = DaemonSetup.fileStamp(DaemonSetup.executableURL)
 
     private let statusLock = NSLock()
-    private var status = Status()
+    private var status = ServiceStatus()
 
     public init(_ opts: Options) throws {
         self.opts = opts
@@ -120,10 +100,10 @@ public final class Daemon {
             let w = try WebServer(host: host, port: port) { [weak self] req in
                 self?.handle(req) ?? .text("gone", status: 500)
             }
-            w.start { state in log("dashboard \(state): http://\(host == "0.0.0.0" ? "localhost" : host):\(port)/") }
+            w.start { state in log("api \(state): http://\(host == "0.0.0.0" ? "localhost" : host):\(port)/") }
             web = w
         } catch {
-            log("dashboard disabled: \(error)")
+            log("api disabled: \(error)")
         }
     }
 
@@ -184,19 +164,15 @@ public final class Daemon {
         for s in config.rules.flatMap(\.when.sensors) + config.chartSensors { if let v = values[s] { temps[s] = v } }
         history.append(Sample(t: Date().timeIntervalSince1970, temps: temps, fans: fanInfo.map(\.actual), active: active.map(\.name)))
 
-        let views = config.rules.map { RuleView(name: $0.name, when: $0.when.text, fan: $0.fan.text, fans: $0.fans, active: nowActive.contains($0.name) && $0.enabled) }
         let unknown = config.unknownSensors(in: values)
         setStatus {
             $0.time = Date().timeIntervalSince1970
             $0.temps = temps
             $0.fans = fanInfo
             $0.active = active.map(\.name)
-            $0.desired = desired
-            $0.rules = views
             $0.interval = config.interval
             $0.fixed = config.fixed?.text
             $0.dryRun = opts.dryRun
-            $0.configPath = opts.configPath
             $0.unknownSensors = unknown
             $0.sensors = snap.readings
         }
@@ -253,23 +229,7 @@ public final class Daemon {
 
     // MARK: web
 
-    private func setStatus(_ f: (inout Status) -> Void) { statusLock.lock(); f(&status); statusLock.unlock() }
-
-    private struct ConfigView: Encodable {
-        let config: Config
-        let path: String
-        let writable: Bool
-        let groups: [String]
-        let sensors: [SensorReading]
-        let fans: [FanInfo]
-    }
-
-    private struct SaveResult: Encodable {
-        var ok: Bool
-        var error: String?
-        var unknownSensors: [String] = []
-        var wouldTrigger: [String] = []
-    }
+    private func setStatus(_ f: (inout ServiceStatus) -> Void) { statusLock.lock(); f(&status); statusLock.unlock() }
 
     private func handle(_ req: WebServer.Request) -> WebServer.Response {
         switch (req.method, req.path) {
@@ -281,10 +241,7 @@ public final class Daemon {
             return .json(history.since(Date().timeIntervalSince1970 - minutes * 60))
         case ("GET", "/api/config"):
             return queue.sync {
-                statusLock.lock(); let s = status; statusLock.unlock()
-                return .json(ConfigView(config: config, path: opts.configPath,
-                                        writable: FileManager.default.isWritableFile(atPath: opts.configPath),
-                                        groups: SensorReader.groupNames, sensors: s.sensors, fans: s.fans))
+                .json(ConfigView(config: config, writable: FileManager.default.isWritableFile(atPath: opts.configPath)))
             }
         case ("POST", "/api/config"):
             return saveConfig(req.body, dryRun: req.query["dryRun"] == "1")
@@ -303,9 +260,9 @@ public final class Daemon {
             new.web = config.web // the page cannot move the server it is talking to
             statusLock.lock(); let values = Dictionary(uniqueKeysWithValues: status.sensors.map { ($0.id, $0.value) })
                 .merging(status.temps) { a, _ in a }; statusLock.unlock()
-            var result = SaveResult(ok: true, unknownSensors: new.unknownSensors(in: values))
-            let trial = RuleEngine(rules: new.rules)
-            result.wouldTrigger = trial.step(values).map(\.name)
+            var result = SaveResult(ok: true)
+            result.unknownSensors = new.unknownSensors(in: values)
+            result.wouldTrigger = RuleEngine(rules: new.rules).step(values).map(\.name)
             guard !dryRun else { return .json(result) }
             do {
                 let url = URL(fileURLWithPath: opts.configPath)
