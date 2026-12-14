@@ -37,8 +37,16 @@ final class DashboardLauncher {
         do { try p.run(); process = p } catch { NSLog("dashboard launch failed: \(error)") }
     }
 
+    /// System-provided menu items only pick up a language at launch, so restart an open window.
     func languageChanged() {
-        DistributedNotificationCenter.default().postNotificationName(DashboardIPC.language, object: nil, userInfo: nil, deliverImmediately: true)
+        guard let p = process, p.isRunning else { return }
+        let restart = onExit
+        onExit = { [weak self] in
+            self?.onExit = restart
+            restart?()
+            self?.show(tab: nil)
+        }
+        p.terminate()
     }
 }
 

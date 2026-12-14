@@ -93,6 +93,14 @@ h2 { font-size: 13px; margin: 0; font-weight: 600; white-space: nowrap; }
 .savebar #saveMsg { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 textarea#json { flex: 1; min-height: 0; width: 100%; resize: none; font: 12px ui-monospace, Menlo, monospace; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 10px; }
 [hidden] { display: none !important; }
+/* on/off switch for rules */
+input.switch { appearance: none; -webkit-appearance: none; width: 34px; height: 20px; border-radius: 10px; flex: none;
+  background: #c9c9ce; position: relative; cursor: pointer; transition: background .15s; margin: 0; }
+input.switch::after { content: ""; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%;
+  background: #fff; box-shadow: 0 1px 2px rgba(0,0,0,.3); transition: left .15s; }
+input.switch:checked { background: #34c759; }
+input.switch:checked::after { left: 16px; }
+@media (prefers-color-scheme: dark) { input.switch { background: #48484a; } input.switch:checked { background: #30d158; } }
 </style>
 </head>
 <body>
@@ -527,7 +535,7 @@ function renderRules() {
   if (!model.rules.length) { el.innerHTML = `<p class="hint">${esc(t("noRules"))}</p>`; return; }
   el.innerHTML = model.rules.map((r, i) => `<div class="rule ${r.enabled ? "" : "off"}">
     <div class="rule-head" data-path="${i}">
-      <input type="checkbox" data-f="enabled" ${r.enabled ? "checked" : ""} title="${esc(t("enabled"))}">
+      <input type="checkbox" class="switch" role="switch" data-f="enabled" ${r.enabled ? "checked" : ""} title="${esc(t("enabled"))}">
       <input type="text" data-f="name" value="${esc(r.name)}">
       <span class="state" data-state="${esc(r.name)}"></span>
       <button class="icon" data-act="delRule" title="${esc(t("del"))}">✕</button>

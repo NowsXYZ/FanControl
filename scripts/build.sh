@@ -42,6 +42,8 @@ cp "$BIN/FanControlApp" "$APP/Contents/MacOS/FanControl"
 cp "$BIN/fanctl" "$APP/Contents/MacOS/fanctl"
 sed -e "s/__VERSION__/$VERSION/" -e "s/__BUILD__/$BUILD/" packaging/Info.plist > "$APP/Contents/Info.plist"
 cp config/config.example.json packaging/uninstall.sh "$APP/Contents/Resources/"
+# Declared localizations, so menu items macOS adds itself (Dictation, Emoji, Full Screen...) follow the app's language.
+mkdir -p "$APP/Contents/Resources/en.lproj" "$APP/Contents/Resources/zh-Hans.lproj"
 cp packaging/xyz.nows.fancontrol.agent.plist "$APP/Contents/Library/LaunchAgents/"
 cp packaging/xyz.nows.fancontrol.privileged.plist "$APP/Contents/Library/LaunchDaemons/"
 

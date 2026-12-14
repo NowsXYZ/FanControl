@@ -33,6 +33,8 @@ if let i = argv.firstIndex(of: "--render-preview"), i + 1 < argv.count {
     exit(0)
 }
 
+L10n.applyToSystemMenus()
+
 func argValue(_ flag: String) -> String? {
     guard let i = argv.firstIndex(of: flag), i + 1 < argv.count else { return nil }
     return argv[i + 1]
