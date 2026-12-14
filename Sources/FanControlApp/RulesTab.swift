@@ -4,6 +4,7 @@ import SwiftUI
 /// The rules tab: edit a draft of the service's config, check it as you type, save it in one go.
 struct RulesTab: View {
     @ObservedObject var model: DashboardModel
+    @ObservedObject var nav: DashboardNav
     /// The config as last loaded from the service, and the edits on top of it.
     @State private var base: Config?
     @State private var draft: ConfigDraft?
@@ -12,12 +13,16 @@ struct RulesTab: View {
     @State private var checkTask: Task<Void, Never>?
     @State private var saving = false
     @State private var savedFlash = false
+    @State private var settingsOpen = false
 
     var body: some View {
         if let base, let draft = Binding($draft) {
             content(draft, base: base)
         } else {
-            ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
+            VStack {
+                TabHeader(model: model, nav: nav) { EmptyView() }
+                ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
                 .task { reset() }
                 .onChange(of: model.serviceConfig?.config) { _ in reset() }
         }
@@ -33,7 +38,7 @@ struct RulesTab: View {
 
         return VStack(spacing: 10) {
             modeBar(draft)
-            if !fixedMode { settingsBar(draft) }
+            if let speed = Binding(draft.fixed) { fixedCard(speed) }
             ScrollView {
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 440), spacing: 10, alignment: .top)], spacing: 10) {
                     ForEach(draft.rules) { $rule in
@@ -66,22 +71,16 @@ struct RulesTab: View {
 
     private func modeBar(_ draft: Binding<ConfigDraft>) -> some View {
         let fixed = draft.fixed
-        return HStack(spacing: 12) {
+        return TabHeader(model: model, nav: nav) {
             Picker("", selection: Binding(get: { fixed.wrappedValue != nil },
                                           set: { fixed.wrappedValue = $0 ? SpeedDraft() : nil })) {
-                Text(tr("按规则调节", "Follow rules")).tag(false)
-                Text(tr("固定转速", "Fixed speed")).tag(true)
+                Text(tr("按规则调节", "Follow Rules")).tag(false)
+                Text(tr("固定转速", "Fixed Speed")).tag(true)
             }
             .pickerStyle(.segmented).labelsHidden().fixedSize()
-            if let speed = Binding(fixed) {
-                SpeedControl(speed: speed, fan: model.status?.fans.first).frame(maxWidth: 480)
-                Text(tr("风扇始终保持这个转速，规则暂停", "The fan always runs at this speed; rules are paused"))
-                    .foregroundStyle(.secondary).lineLimit(1)
-                Spacer()
-            } else {
-                Text(tr("温度达到条件时自动调速；多条规则同时生效取最高转速", "Speeds up when a rule's condition is met; the fastest active rule wins"))
-                    .foregroundStyle(.secondary).lineLimit(1)
-                Spacer()
+            Button { settingsOpen.toggle() } label: { Label(tr("设置", "Settings"), systemImage: "gearshape") }
+                .popover(isPresented: $settingsOpen, arrowEdge: .bottom) { settings(draft) }
+            if fixed.wrappedValue == nil {
                 Button {
                     draft.wrappedValue.rules.append(RuleDraft(named: draft.wrappedValue.uniqueName(tr("新规则", "New rule"))))
                 } label: { Label(tr("添加规则", "Add Rule"), systemImage: "plus") }
@@ -89,36 +88,51 @@ struct RulesTab: View {
         }
     }
 
-    private func settingsBar(_ draft: Binding<ConfigDraft>) -> some View {
-        let idle = draft.idle
-        return HStack(spacing: 18) {
-            numberField(tr("采样间隔", "Sample every"), draft.interval, unit: tr("秒", "s"))
-            numberField(tr("保留历史", "Keep history"), draft.historyHours, unit: tr("小时", "h"))
-            HStack(spacing: 6) {
-                Text(tr("没有规则生效时", "When no rule is active"))
-                Picker("", selection: Binding(get: { idle.wrappedValue == nil },
-                                              set: { idle.wrappedValue = $0 ? nil : SpeedDraft(.percent(30)) })) {
-                    Text(tr("交给系统自动", "Let macOS decide")).tag(true)
-                    Text(tr("保持指定转速", "Keep a set speed")).tag(false)
-                }
-                .labelsHidden().fixedSize()
-                if let speed = Binding(idle) {
-                    SpeedControl(speed: speed, fan: model.status?.fans.first).frame(maxWidth: 320)
-                }
+    private func fixedCard(_ speed: Binding<SpeedDraft>) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 8) {
+                Text(tr("风扇转速", "Fan speed")).font(.headline)
+                SpeedControl(speed: speed, fan: model.status?.fans.first)
             }
-            Spacer()
+            Text(tr("风扇会一直保持这个转速，下面的规则暂停。切回「按规则调节」即可恢复。",
+                    "The fan stays at this speed and the rules below are paused. Switch back to Follow Rules to resume them."))
+                .font(.callout).foregroundStyle(.secondary)
         }
-        .textFieldStyle(.roundedBorder)
-        .padding(10)
+        .padding(12)
         .card()
     }
 
-    private func numberField(_ label: String, _ value: Binding<Double>, unit: String) -> some View {
-        HStack(spacing: 6) {
-            Text(label)
-            TextField("", value: value, format: .number).frame(width: 44).multilineTextAlignment(.trailing)
-            Text(unit).foregroundStyle(.secondary)
+    /// Settings that rarely change, kept out of the way.
+    private func settings(_ draft: Binding<ConfigDraft>) -> some View {
+        let idle = draft.idle
+        return Form {
+            Section {
+                Stepper(value: draft.interval, in: 2...60, step: 1) {
+                    LabeledContent(tr("检测间隔", "Check every"), value: tr("\(Int(draft.wrappedValue.interval)) 秒", "\(Int(draft.wrappedValue.interval)) s"))
+                }
+                Picker(tr("曲线保留", "Keep chart for"), selection: draft.historyHours) {
+                    ForEach(Array(Set([6.0, 12, 24, 48, 72, draft.wrappedValue.historyHours])).sorted(), id: \.self) { h in Text(tr("\(Int(h)) 小时", "\(Int(h)) hours")).tag(h) }
+                }
+            } footer: {
+                Text(tr("间隔越短，反应越快，耗电略多。", "Shorter intervals react faster and use slightly more power."))
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            Section {
+                Picker(tr("所有规则都未触发时", "When no rule is active"), selection: Binding(
+                    get: { idle.wrappedValue == nil },
+                    set: { idle.wrappedValue = $0 ? nil : SpeedDraft(.percent(30)) })) {
+                    Text(tr("交给 macOS 自动控制", "Let macOS control the fan")).tag(true)
+                    Text(tr("保持一个最低转速", "Keep a minimum speed")).tag(false)
+                }
+                .pickerStyle(.radioGroup)
+                if let speed = Binding(idle) {
+                    HStack(spacing: 8) { SpeedControl(speed: speed, fan: model.status?.fans.first) }
+                }
+            }
         }
+        .formStyle(.grouped)
+        .frame(width: 420)
+        .fixedSize(horizontal: false, vertical: true)
     }
 
     /// One line at the bottom: the most important thing to know right now. Never a dialog.

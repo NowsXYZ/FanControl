@@ -21,11 +21,11 @@ struct DashboardView: View {
         Group {
             switch model.connection {
             case .connected:
-                VStack(spacing: 10) {
-                    header
+                // Each tab draws its own single header row (tab switch + that tab's actions).
+                Group {
                     switch nav.tab {
-                    case .chart: ChartTab(model: model)
-                    case .rules: RulesTab(model: model)
+                    case .chart: ChartTab(model: model, nav: nav)
+                    case .rules: RulesTab(model: model, nav: nav)
                     }
                 }
                 .padding(14)
@@ -37,24 +37,30 @@ struct DashboardView: View {
         }
         .frame(minWidth: 640, minHeight: 460)
     }
+}
 
-    private var header: some View {
-        HStack(spacing: 12) {
+/// The one row at the top of every tab: tab switch and service badges on the left, the tab's actions on the right.
+struct TabHeader<Actions: View>: View {
+    @ObservedObject var model: DashboardModel
+    @ObservedObject var nav: DashboardNav
+    @ViewBuilder let actions: () -> Actions
+
+    var body: some View {
+        HStack(spacing: 10) {
             Picker("", selection: $nav.tab) {
                 Text(tr("图表", "Chart")).tag(DashboardTab.chart)
                 Text(tr("规则", "Rules")).tag(DashboardTab.rules)
             }
             .pickerStyle(.segmented).labelsHidden().fixedSize()
             if let s = model.status {
-                Text(tr("每 \(Int(s.interval)) 秒更新", "Updates every \(Int(s.interval))s"))
-                    .foregroundStyle(.secondary)
                 if s.dryRun { Badge(text: tr("只读监控", "Monitor only"), color: .orange) }
                 if s.lastError != nil || s.configError != nil {
                     Badge(text: tr("风扇控制出现问题", "Fan control problem"), color: .red)
                         .help(s.configError ?? s.lastError ?? "")
                 }
             }
-            Spacer()
+            Spacer(minLength: 10)
+            actions()
         }
     }
 }

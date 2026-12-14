@@ -4,16 +4,13 @@ import SwiftUI
 
 struct ChartTab: View {
     @ObservedObject var model: DashboardModel
+    @ObservedObject var nav: DashboardNav
     @State private var hoverDate: Date?
     @State private var pickerOpen = false
 
     var body: some View {
         VStack(spacing: 10) {
-            TilesRow(model: model)
-            VStack(alignment: .leading, spacing: 8) {
-                HStack(alignment: .center, spacing: 8) {
-                    LegendChips(model: model)
-                    Spacer(minLength: 8)
+            TabHeader(model: model, nav: nav) {
                     Button {
                         pickerOpen.toggle()
                     } label: {
@@ -31,7 +28,10 @@ struct ChartTab: View {
                     .pickerStyle(.segmented)
                     .labelsHidden()
                     .fixedSize()
-                }
+            }
+            TilesRow(model: model)
+            VStack(alignment: .leading, spacing: 8) {
+                LegendChips(model: model)
                 TemperatureChart(model: model, hoverDate: $hoverDate)
             }
             .padding(12)
