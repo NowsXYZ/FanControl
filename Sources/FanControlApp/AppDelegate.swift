@@ -26,6 +26,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         DistributedNotificationCenter.default().addObserver(forName: DashboardIPC.quitAll, object: nil, queue: .main) { _ in
             MainActor.assumeIsolated { NSApp.terminate(nil) }
         }
+        DistributedNotificationCenter.default().addObserver(forName: DashboardIPC.checkUpdates, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.updater.checkForUpdates() }
+        }
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         statusItem.button?.image = FanGlyph.menuBarImage()
         statusItem.button?.imagePosition = .imageLeading

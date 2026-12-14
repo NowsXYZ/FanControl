@@ -10,6 +10,8 @@ enum DashboardIPC {
     static let show = Notification.Name("xyz.nows.fancontrol.dashboard.show")
     static let language = Notification.Name("xyz.nows.fancontrol.dashboard.language")
     static let quitAll = Notification.Name("xyz.nows.fancontrol.quit")
+    /// The updater lives in the menu bar process.
+    static let checkUpdates = Notification.Name("xyz.nows.fancontrol.checkUpdates")
 }
 
 /// Started and tracked by the menu bar process.
@@ -117,6 +119,10 @@ final class DashboardAppDelegate: NSObject, NSApplicationDelegate, NSWindowDeleg
         DispatchQueue.main.async { NSApp.terminate(nil) }
     }
 
+    @objc private func checkForUpdates() {
+        DistributedNotificationCenter.default().postNotificationName(DashboardIPC.checkUpdates, object: nil, userInfo: nil, deliverImmediately: true)
+    }
+
     @objc private func quitAll() {
         DistributedNotificationCenter.default().postNotificationName(DashboardIPC.quitAll, object: nil, userInfo: nil, deliverImmediately: true)
         NSApp.terminate(nil)
@@ -128,6 +134,9 @@ final class DashboardAppDelegate: NSObject, NSApplicationDelegate, NSWindowDeleg
         let appItem = NSMenuItem()
         let appMenu = NSMenu()
         appMenu.addItem(withTitle: tr("关于 FanControl", "About FanControl"), action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)), keyEquivalent: "")
+        let check = NSMenuItem(title: tr("检查更新…", "Check for Updates…"), action: #selector(checkForUpdates), keyEquivalent: "")
+        check.target = self
+        appMenu.addItem(check)
         appMenu.addItem(.separator())
         appMenu.addItem(withTitle: tr("隐藏 FanControl", "Hide FanControl"), action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
         let quit = NSMenuItem(title: tr("退出 FanControl", "Quit FanControl"), action: #selector(quitAll), keyEquivalent: "q")

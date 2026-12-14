@@ -76,6 +76,7 @@ final class UpdateController {
             prompt.informativeText = tr("当前版本 \(current)。也可以稍后：关闭主窗口或退出 App 时会自动安装。", "You have version \(current). It also installs automatically when the window is closed or the app quits.")
             prompt.addButton(withTitle: tr("安装并重启", "Install and Relaunch"))
             prompt.addButton(withTitle: tr("稍后", "Later"))
+            NSApp.activate(ignoringOtherApps: true)
             if prompt.runModal() == .alertFirstButtonReturn { installStaged(relaunch: true) }
         } catch UpdateError.notInstallable {
             guard userInitiated else { return }
