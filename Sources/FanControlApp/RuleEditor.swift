@@ -177,9 +177,10 @@ struct LeafEditor: View {
         HStack(spacing: 5) {
             SensorMenu(selection: $node.sensor, catalog: model.catalog)
             if let v = model.status?.temps[node.sensor] ?? model.catalog.item(node.sensor)?.value {
-                Text(String(format: tr("当前 %.0f°", "now %.0f°"), v))
+                Text(String(format: tr("当前 %.0f°C", "now %.0f°C"), v))
                     .font(.caption).foregroundStyle(.secondary).monospacedDigit().fixedSize()
             }
+            Spacer(minLength: 0)
             Text(tr("高于", "above")).foregroundStyle(.secondary).fixedSize()
             DegreeField(value: $node.above, invalid: node.aboveInvalid)
             Text(tr("降到", "until")).foregroundStyle(.secondary).fixedSize()
@@ -197,8 +198,9 @@ struct DegreeField: View {
             TextField("", value: $value, format: .number)
                 .textFieldStyle(.roundedBorder).frame(width: 46).multilineTextAlignment(.trailing)
                 .overlay(RoundedRectangle(cornerRadius: 5).stroke(invalid ? Color.red : .clear, lineWidth: 2))
-            Text("°").foregroundStyle(.secondary)
+            Text("°C").foregroundStyle(.secondary)
         }
+        .fixedSize()   // never squeeze the field or its unit; the sensor name gives way instead
     }
 }
 
@@ -221,9 +223,10 @@ struct SensorMenu: View {
                 }
             }
         } label: {
-            Text(catalog.name(selection)).lineLimit(1)
+            Text(catalog.name(selection)).lineLimit(1).truncationMode(.tail)
                 .foregroundStyle(catalog.knows(selection) ? Color.primary : Color.red)
         }
-        .fixedSize()
+        .frame(minWidth: 80, maxWidth: 170, alignment: .leading)
+        .help(catalog.name(selection))
     }
 }
