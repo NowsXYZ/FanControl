@@ -18,7 +18,7 @@ let package = Package(
         .executableTarget(
             name: "FanControlApp",
             dependencies: ["FanControlCore"],
-            linkerSettings: [.linkedFramework("AppKit"), .linkedFramework("WebKit"), .linkedFramework("ServiceManagement")]
+            linkerSettings: [.linkedFramework("AppKit"), .linkedFramework("ServiceManagement")]
         ),
         .testTarget(name: "FanControlCoreTests", dependencies: ["FanControlCore"]),
     ]

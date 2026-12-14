@@ -33,7 +33,9 @@ if let i = argv.firstIndex(of: "--render-preview"), i + 1 < argv.count {
     exit(0)
 }
 
-let app = NSApplication.shared
-let delegate = AppDelegate(startHidden: argv.contains("--hidden"))
-app.delegate = delegate
-app.run()
+MainActor.assumeIsolated {
+    let app = NSApplication.shared
+    let delegate = AppDelegate(startHidden: argv.contains("--hidden"))
+    app.delegate = delegate
+    app.run()
+}

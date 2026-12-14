@@ -12,7 +12,7 @@ enum Dashboard {
 <style>
 :root {
   --bg: #f6f6f4; --panel: #ffffff; --ink: #1d1d1b; --muted: #6b6b66; --line: #e4e3de; --grid: #ecebe6; --soft: #f1f0ec;
-  --cpu: #ff1f1f; --cpu_avg: #ff8a00; --gpu: #0057ff; --gpu_avg: #00b4ff; --ssd: #00c853; --battery: #aa00ff; --fan: #ff0090;
+  --cpu: #ff1f1f; --cpu_avg: #ff8a00; --gpu: #219eff; --gpu_avg: #5cd9ff; --ssd: #00c853; --battery: #aa00ff; --fan: #ff0090;
   --on: #2b8a3e; --warn: #c92a2a; --accent: #0a6cff;
 }
 @media (prefers-color-scheme: dark) {

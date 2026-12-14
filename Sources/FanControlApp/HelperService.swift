@@ -37,6 +37,13 @@ enum HelperService {
         }
     }
 
+    /// Re-register an enabled daemon that is not answering (launchd restarts it).
+    static func restart() {
+        guard service.status == .enabled else { return }
+        try? service.unregister()
+        try? service.register()
+    }
+
     static func unregister() -> String? {
         do { try service.unregister(); return nil } catch { return error.localizedDescription }
     }

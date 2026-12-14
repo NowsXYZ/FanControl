@@ -10,6 +10,10 @@ public struct Sample: Codable, Equatable {
     public let fans: [Double]
     /// Names of the rules active at this point.
     public let active: [String]
+
+    public init(t: Double, temps: [String: Double], fans: [Double], active: [String]) {
+        self.t = t; self.temps = temps; self.fans = fans; self.active = active
+    }
 }
 
 /// In-memory ring of samples, mirrored to a JSON-lines file so the chart survives restarts.

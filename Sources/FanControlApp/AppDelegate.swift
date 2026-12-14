@@ -1,25 +1,27 @@
 import AppKit
 import ServiceManagement
-import WebKit
+import SwiftUI
 
-final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigationDelegate {
+@MainActor
+final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private let startHidden: Bool
     private var statusItem: NSStatusItem!
     private var window: NSWindow?
-    private var webView: WKWebView?
+    private let model = DashboardModel()
+    private let nav = DashboardNav()
+    private var hosting: NSHostingView<DashboardView>?
     private let source = StatusSource()
     private var status = LiveStatus()
     private var timer: Timer?
     private let updater = UpdateController()
 
     private static let showTempKey = "showTemperatureInMenuBar"
-    private static let zoomKey = "dashboardZoom"
     private static let frameName = "FanControlMain"
     private static let loginAgent = "xyz.nows.fancontrol.agent.plist"
 
     init(startHidden: Bool) {
         self.startHidden = startHidden
-        UserDefaults.standard.register(defaults: [Self.showTempKey: true, Self.zoomKey: 1.0])
+        UserDefaults.standard.register(defaults: [Self.showTempKey: true])
     }
 
     func applicationDidFinishLaunching(_ note: Notification) {
@@ -82,70 +84,40 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
 
     @objc func openDashboard() { showWindow() }
 
-    /// URL of the dashboard in the app's language, optionally on a given tab.
-    private func dashboardURL(tab: String? = nil) -> URL {
-        var c = URLComponents(url: source.dashboardURL, resolvingAgainstBaseURL: false)!
-        c.queryItems = [URLQueryItem(name: "lang", value: L10n.code)]
-        c.fragment = tab
-        return c.url!
-    }
-
-    func showWindow(tab: String? = nil) {
+    func showWindow(tab: DashboardTab? = nil) {
         NSApp.setActivationPolicy(.regular)
         if window == nil {
-            let cfg = WKWebViewConfiguration()
-            cfg.websiteDataStore = .nonPersistent()
-            let web = WKWebView(frame: .zero, configuration: cfg)
-            web.navigationDelegate = self
-            web.setValue(false, forKey: "drawsBackground")
-            let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1120, height: 860),
+            let host = NSHostingView(rootView: makeRoot())
+            let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1120, height: 760),
                              styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
             w.title = "FanControl"
-            w.minSize = NSSize(width: 640, height: 480)
-            w.contentView = web
+            w.minSize = NSSize(width: 640, height: 460)
+            w.contentView = host
             w.isReleasedWhenClosed = false
             w.delegate = self
             // Restore the last size/position; center only on first launch. Autosave keeps it updated.
             if !w.setFrameUsingName(Self.frameName) { w.center() }
             w.setFrameAutosaveName(Self.frameName)
             window = w
-            webView = web
-            web.pageZoom = CGFloat(UserDefaults.standard.double(forKey: Self.zoomKey))
+            hosting = host
         }
-        // Never reuse a cached page: the service may have been upgraded since the last load.
-        webView?.load(URLRequest(url: dashboardURL(tab: tab), cachePolicy: .reloadIgnoringLocalAndRemoteCacheData))
+        if let tab { nav.tab = tab }
+        model.start()   // polls only while the window is open
         window?.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
     }
 
-    // MARK: Content zoom (⌘+ / ⌘- / ⌘0), remembered across launches
-
-    @objc func zoomIn() { setZoom((webView?.pageZoom ?? 1) + 0.1) }
-    @objc func zoomOut() { setZoom((webView?.pageZoom ?? 1) - 0.1) }
-    @objc func zoomReset() { setZoom(1) }
-
-    private func setZoom(_ z: CGFloat) {
-        let v = min(max((z * 10).rounded() / 10, 0.5), 2.0)
-        webView?.pageZoom = v
-        UserDefaults.standard.set(Double(v), forKey: Self.zoomKey)
+    private func makeRoot() -> DashboardView {
+        DashboardView(model: model, nav: nav, enableService: { [weak self] in
+            if HelperService.state == .enabled { HelperService.restart() } else { self?.registerHelper(userInitiated: false) }
+        })
     }
 
     func windowWillClose(_ notification: Notification) {
         window?.saveFrame(usingName: Self.frameName)
-        webView?.loadHTMLString("", baseURL: nil) // stop the page's polling
+        model.stop()
         // Drop the Dock icon; the menu bar item stays.
         DispatchQueue.main.async { NSApp.setActivationPolicy(.accessory) }
-    }
-
-    func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
-        let url = source.dashboardURL.absoluteString
-        webView.loadHTMLString("""
-        <html><body style="font:15px -apple-system,sans-serif;color:#555;display:flex;align-items:center;justify-content:center;height:90vh;text-align:center">
-        <div><h2 style="color:#222">\(tr("后台服务未运行", "Background service not running"))</h2>
-        <p>\(tr("无法连接", "Cannot connect to")) \(url)</p>
-        <p>\(tr("请在 系统设置 › 通用 › 登录项与扩展 中允许 FanControl，<br>或点击菜单栏风扇图标 › <b>启用后台服务…</b>", "Allow FanControl in System Settings › General › Login Items & Extensions,<br>or choose <b>Enable Background Service…</b> from the menu bar fan icon."))</p>
-        <p>\(tr("日志", "Log")): /Library/Logs/FanControl.log</p></div></body></html>
-        """, baseURL: nil)
     }
 
     // MARK: Menu bar
@@ -244,7 +216,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
         statusItem.menu = m
     }
 
-    @objc private func editRules() { showWindow(tab: "rules") }
+    @objc private func editRules() { showWindow(tab: .rules) }
 
     @objc private func openLog() {
         NSWorkspace.shared.open(URL(fileURLWithPath: "/Library/Logs/FanControl.log"))
@@ -255,10 +227,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
         L10n.choice = c
         installMainMenu()
         rebuildMenu()
-        if window?.isVisible == true {
-            let tab = webView?.url?.fragment
-            webView?.load(URLRequest(url: dashboardURL(tab: tab), cachePolicy: .reloadIgnoringLocalAndRemoteCacheData))
-        }
+        hosting?.rootView = makeRoot()   // re-render in the new language
     }
 
     @objc private func toggleShowTemp() {
@@ -306,21 +275,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
         edit.addItem(withTitle: tr("全选", "Select All"), action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
         editItem.submenu = edit
         main.addItem(editItem)
-
-        let viewItem = NSMenuItem()
-        let view = NSMenu(title: tr("显示", "View"))
-        for (title, sel, key) in [(tr("放大", "Zoom In"), #selector(zoomIn), "+"), (tr("缩小", "Zoom Out"), #selector(zoomOut), "-"), (tr("实际大小", "Actual Size"), #selector(zoomReset), "0")] {
-            let i = NSMenuItem(title: title, action: sel, keyEquivalent: key)
-            i.target = self
-            view.addItem(i)
-        }
-        let eq = NSMenuItem(title: tr("放大", "Zoom In"), action: #selector(zoomIn), keyEquivalent: "=") // ⌘= without shift
-        eq.target = self
-        eq.isHidden = true
-        eq.allowsKeyEquivalentWhenHidden = true
-        view.addItem(eq)
-        viewItem.submenu = view
-        main.addItem(viewItem)
 
         let winItem = NSMenuItem()
         let win = NSMenu(title: tr("窗口", "Window"))
