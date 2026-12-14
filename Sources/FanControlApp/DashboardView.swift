@@ -4,7 +4,11 @@ import SwiftUI
 enum DashboardTab: String { case chart, rules }
 
 final class DashboardNav: ObservableObject {
-    @Published var tab: DashboardTab = .chart
+    /// Remembered: the window opens on the tab it was closed on.
+    @Published var tab: DashboardTab {
+        didSet { UserDefaults.standard.set(tab.rawValue, forKey: "dashboardTab") }
+    }
+    init() { tab = DashboardTab(rawValue: UserDefaults.standard.string(forKey: "dashboardTab") ?? "") ?? .chart }
 }
 
 struct DashboardView: View {

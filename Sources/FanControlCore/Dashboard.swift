@@ -143,11 +143,11 @@ textarea#json { flex: 1; min-height: 0; width: 100%; resize: none; font: 12px ui
     <div class="savebar">
       <button class="primary" id="save" data-i18n="save"></button>
       <button id="revert" data-i18n="revert"></button>
-      <button class="link" id="toggleJson" data-i18n="editJson"></button>
+      <button class="link" id="toggleJson" data-i18n="editJson" style="display:none"></button>
       <button id="applyJson" data-i18n="applyJson" hidden></button>
       <span id="saveMsg"></span>
       <span class="spacer"></span>
-      <span class="hint" id="cfgPath"></span>
+      <span class="hint" id="cfgPath" style="display:none"></span>
     </div>
   </section>
 </main>
@@ -443,7 +443,7 @@ function toModel(c) {
   return {
     interval: c.interval ?? 10, historyHours: c.historyHours ?? 24,
     idle: c.idle && c.idle !== "auto" ? c.idle : "auto",
-    web: c.web, chartSensors: c.chartSensors || [],
+    web: c.web, chartSensors: c.chartSensors || [], fixed: c.fixed,
     rules: (c.rules || []).map(r => {
       const root = toNode(r.when);
       return { name: r.name, enabled: r.enabled !== false, when: root.op ? root : { op: "any", children: [root] },
@@ -454,6 +454,7 @@ function toModel(c) {
 function fromModel(m) {
   const out = { interval: +m.interval, historyHours: +m.historyHours, idle: m.idle, web: m.web };
   if (m.chartSensors?.length) out.chartSensors = m.chartSensors;
+  if (m.fixed) out.fixed = m.fixed;   // fixed-speed mode is edited in the app
   out.rules = m.rules.map(r => {
     // A one-condition group is saved as the bare condition.
     const when = r.when.children.length === 1 && !r.when.children[0].op ? fromNode(r.when.children[0]) : fromNode(r.when);

@@ -50,6 +50,15 @@ final class RulesTests: XCTestCase {
         XCTAssertNoThrow(try decode(#"{"idle":{"rpm":1200}}"#))
     }
 
+    func testFixedModeRoundTrip() throws {
+        var c = Config()
+        c.fixed = .percent(60)
+        let back = try Config.decode(try c.encoded())
+        XCTAssertEqual(back.fixed, .percent(60))
+        c.fixed = nil
+        XCTAssertNil(try Config.decode(try c.encoded()).fixed)
+    }
+
     func testExampleConfigParses() throws {
         let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../../config/config.example.json")
         let c = try Config.load(url.path)

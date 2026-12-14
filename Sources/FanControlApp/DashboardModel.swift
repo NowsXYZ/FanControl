@@ -12,7 +12,12 @@ final class DashboardModel: ObservableObject {
     @Published var status: ServiceStatus?
     @Published var catalog = SensorCatalog([])
     @Published private(set) var history: [Sample] = []
-    @Published var rangeMinutes: Int = 60 { didSet { Task { await reloadHistory() } } }
+    @Published var rangeMinutes: Int = 60 {
+        didSet {
+            UserDefaults.standard.set(rangeMinutes, forKey: "chartRangeMinutes")
+            Task { await reloadHistory() }
+        }
+    }
     @Published var hidden: Set<String> {
         didSet { UserDefaults.standard.set(Array(hidden), forKey: "chartHidden") }
     }
@@ -23,6 +28,8 @@ final class DashboardModel: ObservableObject {
 
     init() {
         hidden = Set(UserDefaults.standard.stringArray(forKey: "chartHidden") ?? ["cpu_avg", "gpu_avg"])
+        let r = UserDefaults.standard.integer(forKey: "chartRangeMinutes")
+        if [10, 60, 360, 1440].contains(r) { rangeMinutes = r }
     }
 
     // MARK: polling

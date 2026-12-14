@@ -148,12 +148,14 @@ public struct Config: Codable, Equatable {
     public var historyHours: Double = 24
     /// Fan speed when no rule is active: nil = hand back to macOS ("auto").
     public var idle: FanTarget?
+    /// Fixed-speed mode: when set, rules are paused and every fan runs at this speed.
+    public var fixed: FanTarget?
     public var web = WebConfig()
     /// Extra raw sensor ids (e.g. "smc:Tp01") recorded for the chart, besides the groups.
     public var chartSensors: [String] = []
     public var rules: [Rule] = []
 
-    enum Keys: String, CodingKey { case interval, historyHours, idle, web, chartSensors, rules }
+    enum Keys: String, CodingKey { case interval, historyHours, idle, fixed, web, chartSensors, rules }
     public init() {}
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: Keys.self)
@@ -161,6 +163,7 @@ public struct Config: Codable, Equatable {
         historyHours = try c.decodeIfPresent(Double.self, forKey: .historyHours) ?? 24
         if (try? c.decode(String.self, forKey: .idle)) == "auto" { idle = nil }
         else { idle = try c.decodeIfPresent(FanTarget.self, forKey: .idle) }
+        fixed = try c.decodeIfPresent(FanTarget.self, forKey: .fixed)
         web = try c.decodeIfPresent(WebConfig.self, forKey: .web) ?? WebConfig()
         chartSensors = try c.decodeIfPresent([String].self, forKey: .chartSensors) ?? []
         rules = try c.decodeIfPresent([Rule].self, forKey: .rules) ?? []
@@ -178,6 +181,7 @@ public struct Config: Codable, Equatable {
         try c.encode(interval, forKey: .interval)
         try c.encode(historyHours, forKey: .historyHours)
         if let idle { try c.encode(idle, forKey: .idle) } else { try c.encode("auto", forKey: .idle) }
+        if let fixed { try c.encode(fixed, forKey: .fixed) }
         try c.encode(web, forKey: .web)
         if !chartSensors.isEmpty { try c.encode(chartSensors, forKey: .chartSensors) }
         try c.encode(rules, forKey: .rules)
@@ -244,6 +248,9 @@ public final class RuleEngine {
     public init(rules: [Rule]) { self.rules = rules.filter(\.enabled) }
 
     /// Replace rules, keeping the active state of rules that still exist.
+    /// Turn every rule off (used while fixed-speed mode pauses the rules).
+    public func reset() { active.removeAll() }
+
     public func update(rules: [Rule]) {
         self.rules = rules.filter(\.enabled)
         active.formIntersection(self.rules.map(\.name))

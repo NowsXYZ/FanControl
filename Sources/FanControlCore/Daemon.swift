@@ -32,6 +32,7 @@ public final class Daemon {
         var configError: String?
         var unknownSensors: [String] = []
         var lastError: String?
+        var fixed: String?
         var sensors: [SensorReading] = []
         var version = fanControlVersion
     }
@@ -156,7 +157,8 @@ public final class Daemon {
         let snap = reader.read()
         let values = snap.allValues
         let wasActive = engine.active
-        let active = engine.step(values)
+        // Fixed-speed mode pauses the rules (they restart from "off" when it is turned off).
+        let active = config.fixed == nil ? engine.step(values) : { engine.reset(); return [] }()
         let nowActive = engine.active
         for n in nowActive.subtracting(wasActive) { log("rule ON: \(n)  \(summary(values))") }
         for n in wasActive.subtracting(nowActive) { log("rule OFF: \(n)  \(summary(values))") }
@@ -165,6 +167,8 @@ public final class Daemon {
         if snap.groups.isEmpty {
             // Fail-safe: without sensor data, leave cooling to macOS.
             for i in 0..<fans.count { desired[i] = .some(nil) }
+        } else if let fixed = config.fixed {
+            for i in 0..<fans.count { desired[i] = Self.rpm(fixed, fan: i, fans) }
         } else {
             let demand = RuleEngine.targets(for: active, fanCount: fans.count) { [fans] t, i in Self.rpm(t, fan: i, fans) }
             for i in 0..<fans.count {
@@ -190,6 +194,7 @@ public final class Daemon {
             $0.desired = desired
             $0.rules = views
             $0.interval = config.interval
+            $0.fixed = config.fixed?.text
             $0.dryRun = opts.dryRun
             $0.configPath = opts.configPath
             $0.unknownSensors = unknown

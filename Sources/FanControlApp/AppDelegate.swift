@@ -3,20 +3,16 @@ import ServiceManagement
 import SwiftUI
 
 @MainActor
-final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
+final class AppDelegate: NSObject, NSApplicationDelegate {
     private let startHidden: Bool
     private var statusItem: NSStatusItem!
-    private var window: NSWindow?
-    private let model = DashboardModel()
-    private let nav = DashboardNav()
-    private var hosting: NSHostingView<DashboardView>?
+    private let dashboard = DashboardLauncher()
     private let source = StatusSource()
     private var status = LiveStatus()
     private var timer: Timer?
     private let updater = UpdateController()
 
     private static let showTempKey = "showTemperatureInMenuBar"
-    private static let frameName = "FanControlMain"
     private static let loginAgent = "xyz.nows.fancontrol.agent.plist"
 
     init(startHidden: Bool) {
@@ -25,7 +21,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     func applicationDidFinishLaunching(_ note: Notification) {
-        installMainMenu()
+        // The menu bar process never has a Dock icon or windows; the dashboard is its own process.
+        NSApp.setActivationPolicy(.accessory)
+        DistributedNotificationCenter.default().addObserver(forName: DashboardIPC.quitAll, object: nil, queue: .main) { _ in
+            MainActor.assumeIsolated { NSApp.terminate(nil) }
+        }
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         statusItem.button?.image = FanGlyph.menuBarImage()
         statusItem.button?.imagePosition = .imageLeading
@@ -34,8 +34,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         refresh()
         timer = Timer.scheduledTimer(withTimeInterval: 10, repeats: true) { [weak self] _ in self?.refresh() }
 
-        if startHidden { NSApp.setActivationPolicy(.accessory) } else { openDashboard() }
-        updater.isIdle = { [weak self] in self?.window?.isVisible != true }
+        if !startHidden { openDashboard() }
+        updater.isIdle = { [weak self] in self?.dashboard.isRunning != true }
+        dashboard.onExit = { [weak self] in self?.updater.tick() }
         updater.onStateChange = { [weak self] in self?.rebuildMenu() }
         // Register the root daemon (first launch asks for approval in System Settings).
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in self?.registerHelper(userInitiated: false) }
@@ -46,10 +47,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     @objc private func registerHelperFromMenu() { registerHelper(userInitiated: true) }
 
     private func registerHelper(userInitiated: Bool) {
-        let before = HelperService.state
-        if let msg = HelperService.ensureRegistered() {
-            // Only nag once per launch unless asked; System Settings has already been opened.
-            if userInitiated || before == .notRegistered { alert(tr("需要允许后台服务", "Allow the background service"), msg) }
+        // A bare binary (development build) has no bundled daemon to register.
+        guard Bundle.main.bundleURL.pathExtension == "app" else { return }
+        // Automatic registration never shows an alert: the window explains what to do.
+        if let msg = HelperService.ensureRegistered(), userInitiated {
+            alert(tr("需要允许后台服务", "Allow the background service"), msg)
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in self?.refresh() }
         rebuildMenu()
@@ -84,41 +86,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     @objc func openDashboard() { showWindow() }
 
-    func showWindow(tab: DashboardTab? = nil) {
-        NSApp.setActivationPolicy(.regular)
-        if window == nil {
-            let host = NSHostingView(rootView: makeRoot())
-            let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1120, height: 760),
-                             styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
-            w.title = "FanControl"
-            w.minSize = NSSize(width: 640, height: 460)
-            w.contentView = host
-            w.isReleasedWhenClosed = false
-            w.delegate = self
-            // Restore the last size/position; center only on first launch. Autosave keeps it updated.
-            if !w.setFrameUsingName(Self.frameName) { w.center() }
-            w.setFrameAutosaveName(Self.frameName)
-            window = w
-            hosting = host
-        }
-        if let tab { nav.tab = tab }
-        model.start()   // polls only while the window is open
-        window?.makeKeyAndOrderFront(nil)
-        NSApp.activate(ignoringOtherApps: true)
-    }
-
-    private func makeRoot() -> DashboardView {
-        DashboardView(model: model, nav: nav, enableService: { [weak self] in
-            if HelperService.state == .enabled { HelperService.restart() } else { self?.registerHelper(userInitiated: false) }
-        })
-    }
-
-    func windowWillClose(_ notification: Notification) {
-        window?.saveFrame(usingName: Self.frameName)
-        model.stop()
-        // Drop the Dock icon; the menu bar item stays.
-        DispatchQueue.main.async { NSApp.setActivationPolicy(.accessory) }
-    }
+    func showWindow(tab: DashboardTab? = nil) { dashboard.show(tab: tab) }
 
     // MARK: Menu bar
 
@@ -225,9 +193,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     @objc private func setLanguage(_ sender: NSMenuItem) {
         guard let raw = sender.representedObject as? String, let c = L10n.Choice(rawValue: raw) else { return }
         L10n.choice = c
-        installMainMenu()
         rebuildMenu()
-        hosting?.rootView = makeRoot()   // re-render in the new language
+        dashboard.languageChanged()   // re-render in the new language
     }
 
     @objc private func toggleShowTemp() {
@@ -255,33 +222,5 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         a.messageText = title
         a.informativeText = text
         a.runModal()
-    }
-
-    // Standard app menu so ⌘W / ⌘Q / copy work while the window is open.
-    private func installMainMenu() {
-        let main = NSMenu()
-        let appItem = NSMenuItem()
-        let appMenu = NSMenu()
-        appMenu.addItem(withTitle: tr("关于 FanControl", "About FanControl"), action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)), keyEquivalent: "")
-        appMenu.addItem(.separator())
-        appMenu.addItem(withTitle: tr("隐藏 FanControl", "Hide FanControl"), action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
-        appMenu.addItem(withTitle: tr("退出 FanControl", "Quit FanControl"), action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
-        appItem.submenu = appMenu
-        main.addItem(appItem)
-
-        let editItem = NSMenuItem()
-        let edit = NSMenu(title: tr("编辑", "Edit"))
-        edit.addItem(withTitle: tr("拷贝", "Copy"), action: #selector(NSText.copy(_:)), keyEquivalent: "c")
-        edit.addItem(withTitle: tr("全选", "Select All"), action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
-        editItem.submenu = edit
-        main.addItem(editItem)
-
-        let winItem = NSMenuItem()
-        let win = NSMenu(title: tr("窗口", "Window"))
-        win.addItem(withTitle: tr("关闭", "Close"), action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
-        win.addItem(withTitle: tr("最小化", "Minimize"), action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m")
-        winItem.submenu = win
-        main.addItem(winItem)
-        NSApp.mainMenu = main
     }
 }

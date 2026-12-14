@@ -33,6 +33,22 @@ if let i = argv.firstIndex(of: "--render-preview"), i + 1 < argv.count {
     exit(0)
 }
 
+func argValue(_ flag: String) -> String? {
+    guard let i = argv.firstIndex(of: flag), i + 1 < argv.count else { return nil }
+    return argv[i + 1]
+}
+
+// `FanControl --dashboard`: the window process, started by the menu bar process.
+if argv.contains("--dashboard") {
+    MainActor.assumeIsolated {
+        let app = NSApplication.shared
+        let delegate = DashboardAppDelegate(tab: argValue("--tab"), parent: argValue("--parent").flatMap { pid_t($0) })
+        app.delegate = delegate
+        app.run()
+    }
+    exit(0)
+}
+
 MainActor.assumeIsolated {
     let app = NSApplication.shared
     let delegate = AppDelegate(startHidden: argv.contains("--hidden"))

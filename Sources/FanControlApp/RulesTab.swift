@@ -75,13 +75,31 @@ struct RulesTab: View {
     @State private var saving = false
     @State private var savedFlash = false
     @State private var validateTask: Task<Void, Never>?
+    @State private var fixedOn = false
+    @State private var fixedUsePercent = true
+    @State private var fixedPercent: Double = 60
+    @State private var fixedRPM: Double = 3000
+
+    private var fan: FanInfo? { model.status?.fans.first }
+
+    /// Problems per rule (by draft id), found locally as the user types.
+    private var problems: [UUID: RuleProblems] {
+        Dictionary(uniqueKeysWithValues: drafts.map { d in (d.id, RuleProblems.check(d, all: drafts, model: model)) })
+    }
+    private var invalidDrafts: [RuleDraft] { drafts.filter { !(problems[$0.id]?.isEmpty ?? true) } }
 
     private var draftConfig: Config? {
         guard var c = base else { return nil }
         c.interval = interval
         c.historyHours = historyHours
         c.idle = idleAuto ? nil : .percent(idlePercent)
-        c.rules = drafts.map(\.rule)
+        c.fixed = fixedOn ? (fixedUsePercent ? .percent(fixedPercent) : .rpm(fixedRPM)) : nil
+        let probs = problems
+        c.rules = drafts.map { d in
+            var r = d.rule
+            if !(probs[d.id]?.isEmpty ?? true) { r.enabled = false }   // a broken rule can't be on
+            return r
+        }
         return c
     }
 
@@ -89,33 +107,61 @@ struct RulesTab: View {
 
     var body: some View {
         VStack(spacing: 10) {
-            settingsBar
+            modeBar
+            if !fixedOn { settingsBar }
             ScrollView {
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 440), spacing: 10, alignment: .top)], spacing: 10) {
                     ForEach($drafts) { $d in
-                        RuleCard(draft: $d, model: model,
+                        RuleCard(draft: $d, model: model, problems: problems[d.id] ?? RuleProblems(),
                                  active: model.status?.active.contains(d.name) ?? false,
                                  wouldTrigger: check?.wouldTrigger?.contains(d.name.trimmingCharacters(in: .whitespaces)) ?? false,
                                  onDelete: { drafts.removeAll { $0.id == d.id } },
                                  onDuplicate: { duplicate(d) })
                     }
-                    Button {
-                        drafts.append(.new(named: uniqueName(tr("新规则", "New rule"))))
-                    } label: {
-                        Label(tr("添加规则", "Add rule"), systemImage: "plus")
-                            .frame(maxWidth: .infinity, minHeight: 60)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .foregroundStyle(.secondary)
-                    .background(RoundedRectangle(cornerRadius: 10).strokeBorder(style: StrokeStyle(lineWidth: 1, dash: [5, 4])).foregroundStyle(.tertiary))
                 }
             }
+            .disabled(fixedOn)
+            .opacity(fixedOn ? 0.45 : 1)
             footer
         }
         .task { if base == nil { reset() } }
         .onChange(of: model.serviceConfig?.config) { _ in if base == nil || !dirty { reset() } }
         .onChange(of: draftConfig) { _ in scheduleValidation() }
+    }
+
+    private var modeBar: some View {
+        HStack(spacing: 12) {
+            Picker("", selection: $fixedOn) {
+                Text(tr("按规则调节", "Follow rules")).tag(false)
+                Text(tr("固定转速", "Fixed speed")).tag(true)
+            }
+            .pickerStyle(.segmented).labelsHidden().fixedSize()
+            if fixedOn {
+                Picker("", selection: $fixedUsePercent) {
+                    Text("%").tag(true)
+                    Text("rpm").tag(false)
+                }
+                .pickerStyle(.segmented).labelsHidden().fixedSize()
+                if fixedUsePercent {
+                    Slider(value: $fixedPercent.rounded(to: 5), in: 0...100).frame(maxWidth: 360)
+                    Text("\(Int(fixedPercent))%").monospacedDigit().frame(width: 44, alignment: .leading)
+                } else {
+                    Slider(value: $fixedRPM.rounded(to: 100), in: (fan?.min ?? 1000)...(fan?.max ?? 5000)).frame(maxWidth: 360)
+                    Text("\(Int(fixedRPM)) rpm").monospacedDigit().frame(width: 76, alignment: .leading)
+                }
+                Text(tr("风扇始终保持这个转速，规则暂停", "The fan always runs at this speed; rules are paused"))
+                    .foregroundStyle(.secondary).lineLimit(1)
+            } else {
+                Text(tr("温度达到条件时自动调速；多条规则同时生效取最高转速", "Speeds up when a rule's condition is met; the fastest active rule wins"))
+                    .foregroundStyle(.secondary).lineLimit(1)
+            }
+            Spacer()
+            if !fixedOn {
+                Button {
+                    drafts.append(.new(named: uniqueName(tr("新规则", "New rule"))))
+                } label: { Label(tr("添加规则", "Add Rule"), systemImage: "plus") }
+            }
+        }
     }
 
     private var settingsBar: some View {
@@ -134,7 +180,7 @@ struct RulesTab: View {
                 Text(tr("没有规则生效时", "When no rule is active"))
                 Picker("", selection: $idleAuto) {
                     Text(tr("交给系统自动", "Let macOS decide")).tag(true)
-                    Text(tr("固定转速", "Fixed speed")).tag(false)
+                    Text(tr("保持指定转速", "Keep a set speed")).tag(false)
                 }
                 .labelsHidden().fixedSize()
                 if !idleAuto {
@@ -152,7 +198,13 @@ struct RulesTab: View {
 
     private var footer: some View {
         HStack(spacing: 10) {
-            if let err = check?.error, dirty {
+            if !invalidDrafts.isEmpty, !fixedOn {
+                Label(tr("\(invalidDrafts.count) 条规则有问题：", "\(invalidDrafts.count) rule(s) need fixing: ")
+                      + invalidDrafts.map { $0.name.isEmpty ? tr("（未命名）", "(unnamed)") : $0.name }.joined(separator: tr("、", ", "))
+                      + tr("。修正后才能保存。", ". Fix them to save."),
+                      systemImage: "exclamationmark.triangle.fill")
+                    .foregroundStyle(.red).lineLimit(2)
+            } else if let err = check?.error, dirty {
                 Label(err, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.red).lineLimit(2)
             } else if let unknown = check?.unknownSensors, !unknown.isEmpty {
                 Label(tr("这些传感器在本机不存在：", "These sensors don't exist on this Mac: ") + unknown.map { model.catalog.name($0) }.joined(separator: ", "),
@@ -161,9 +213,8 @@ struct RulesTab: View {
                 Label(tr("已保存，立即生效", "Saved and applied"), systemImage: "checkmark.circle.fill").foregroundStyle(.green)
             } else if model.serviceConfig?.writable == false {
                 Text(tr("没有权限修改配置", "Not allowed to change the configuration")).foregroundStyle(.secondary)
-            } else {
-                Text(tr("规则同时生效时取最高转速。条件超过「高于」开始生效，降到「降到」以下才停止。",
-                        "When several rules are active the fastest wins. A rule starts above “above” and stops once below “until”."))
+            } else if !fixedOn {
+                Text(tr("条件超过「高于」开始生效，降到「降到」以下才停止。", "A rule starts above “above” and stops once below “until”."))
                     .foregroundStyle(.secondary).lineLimit(1)
             }
             Spacer()
@@ -171,7 +222,7 @@ struct RulesTab: View {
             Button(tr("保存", "Save")) { save() }
                 .keyboardShortcut("s", modifiers: .command)
                 .buttonStyle(.borderedProminent)
-                .disabled(!dirty || saving || (check?.ok == false))
+                .disabled(!dirty || saving || (check?.ok == false) || (!invalidDrafts.isEmpty && !fixedOn))
         }
     }
 
@@ -190,6 +241,12 @@ struct RulesTab: View {
             idleAuto = false
             let f = model.status?.fans.first
             idlePercent = f.map { (($0.max > $0.min) ? (r - $0.min) / ($0.max - $0.min) * 100 : 0).clamped(0, 100).rounded() } ?? 30
+        }
+        fixedOn = c.fixed != nil
+        switch c.fixed {
+        case let .percent(p)?: fixedUsePercent = true; fixedPercent = p
+        case let .rpm(r)?: fixedUsePercent = false; fixedRPM = r
+        case nil: break
         }
         check = nil
     }
@@ -238,11 +295,58 @@ struct RulesTab: View {
     }
 }
 
+// MARK: - Validation
+
+/// What is wrong with a rule, in plain words. A rule with problems is outlined in red and can't be switched on.
+struct RuleProblems {
+    var messages: [String] = []
+    var isEmpty: Bool { messages.isEmpty }
+
+    static let aboveRange: ClosedRange<Double> = 20...110
+
+    @MainActor
+    static func check(_ d: RuleDraft, all: [RuleDraft], model: DashboardModel) -> RuleProblems {
+        var m: [String] = []
+        let name = d.name.trimmingCharacters(in: .whitespaces)
+        if name.isEmpty { m.append(tr("请给规则起个名字", "Give the rule a name")) }
+        else if all.filter({ $0.name.trimmingCharacters(in: .whitespaces) == name }).count > 1 {
+            m.append(tr("已有同名规则", "Another rule has the same name"))
+        }
+        var seen = Set<String>()
+        func walk(_ n: CondDraft) {
+            if n.kind == .leaf {
+                if let issue = leafIssue(n, model: model), seen.insert(issue).inserted { m.append(issue) }
+            } else { n.children.forEach(walk) }
+        }
+        walk(d.when)
+        return RuleProblems(messages: m)
+    }
+
+    @MainActor
+    static func leafIssue(_ n: CondDraft, model: DashboardModel) -> String? {
+        let name = model.catalog.name(n.sensor, short: true)
+        if !model.catalog.items.isEmpty, !SensorGroup.all.contains(n.sensor), model.catalog.item(n.sensor) == nil {
+            return tr("「\(name)」在这台 Mac 上不存在", "“\(name)” doesn't exist on this Mac")
+        }
+        if !aboveRange.contains(n.above) {
+            return tr("\(name)：「高于」要在 20–110° 之间", "\(name): “above” must be between 20° and 110°")
+        }
+        if n.until > n.above {
+            return tr("\(name)：「降到」不能高于「高于」", "\(name): “until” can't be higher than “above”")
+        }
+        if n.until < 10 {
+            return tr("\(name)：「降到」太低，规则会停不下来", "\(name): “until” is too low, the rule would never stop")
+        }
+        return nil
+    }
+}
+
 // MARK: - Rule card
 
 struct RuleCard: View {
     @Binding var draft: RuleDraft
     @ObservedObject var model: DashboardModel
+    let problems: RuleProblems
     let active: Bool
     let wouldTrigger: Bool
     let onDelete: () -> Void
@@ -251,10 +355,15 @@ struct RuleCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 8) {
-                Toggle("", isOn: $draft.enabled).toggleStyle(.switch).labelsHidden().controlSize(.small)
+                Toggle("", isOn: Binding(get: { draft.enabled && problems.isEmpty }, set: { draft.enabled = $0 }))
+                    .toggleStyle(.switch).labelsHidden().controlSize(.small)
+                    .disabled(!problems.isEmpty)
+                    .help(problems.isEmpty ? "" : tr("规则有问题，修正后才能启用", "Fix this rule before turning it on"))
                 TextField(tr("规则名称", "Rule name"), text: $draft.name).textFieldStyle(.plain).font(.headline)
                 Spacer()
-                if active {
+                if !problems.isEmpty {
+                    Badge(text: tr("无法启用", "Can't turn on"), color: .red)
+                } else if active {
                     Badge(text: tr("生效中", "Active"), color: .green)
                 } else if wouldTrigger, draft.enabled {
                     Badge(text: tr("保存后会立即生效", "Would apply now"), color: .orange)
@@ -285,11 +394,21 @@ struct RuleCard: View {
             if (model.status?.fans.count ?? 0) > 1 {
                 FanSelector(fans: $draft.fans, count: model.status?.fans.count ?? 1)
             }
+            if !problems.isEmpty {
+                VStack(alignment: .leading, spacing: 3) {
+                    ForEach(problems.messages, id: \.self) { msg in
+                        Label(msg, systemImage: "exclamationmark.circle.fill").font(.callout)
+                    }
+                }
+                .foregroundStyle(.red)
+            }
         }
         .padding(12)
-        .opacity(draft.enabled ? 1 : 0.6)
+        .opacity(draft.enabled || !problems.isEmpty ? 1 : 0.6)
         .background(RoundedRectangle(cornerRadius: 10).fill(Color(nsColor: .controlBackgroundColor)))
-        .overlay(RoundedRectangle(cornerRadius: 10).stroke(active ? Color.green.opacity(0.7) : Color(nsColor: .separatorColor)))
+        .overlay(RoundedRectangle(cornerRadius: 10).stroke(
+            !problems.isEmpty ? Color.red : active ? Color.green.opacity(0.7) : Color(nsColor: .separatorColor),
+            lineWidth: problems.isEmpty ? 1 : 2))
     }
 }
 
@@ -397,9 +516,9 @@ struct LeafEditor: View {
                 Text(String(format: tr("当前 %.0f°", "now %.0f°"), v)).font(.caption).foregroundStyle(.secondary).monospacedDigit().fixedSize()
             }
             Text(tr("高于", "above")).foregroundStyle(.secondary).fixedSize()
-            DegreeField(value: $node.above)
+            DegreeField(value: $node.above, warn: !RuleProblems.aboveRange.contains(node.above))
             Text(tr("降到", "until")).foregroundStyle(.secondary).fixedSize()
-            DegreeField(value: $node.until, warn: node.until > node.above)
+            DegreeField(value: $node.until, warn: node.until > node.above || node.until < 10)
         }
     }
 }
@@ -411,10 +530,10 @@ struct DegreeField: View {
         HStack(spacing: 1) {
             TextField("", value: $value, format: .number)
                 .textFieldStyle(.roundedBorder).frame(width: 46).multilineTextAlignment(.trailing)
-                .overlay(RoundedRectangle(cornerRadius: 5).stroke(warn ? Color.red : .clear))
+                .overlay(RoundedRectangle(cornerRadius: 5).stroke(warn ? Color.red : .clear, lineWidth: 2))
             Text("°").foregroundStyle(.secondary)
         }
-        .help(warn ? tr("「降到」不能高于「高于」", "“until” must not be higher than “above”") : "")
+
     }
 }
 
@@ -437,7 +556,8 @@ struct SensorMenu: View {
                 }
             }
         } label: {
-            Text(model.catalog.name(selection)).lineLimit(1)
+            let known = model.catalog.items.isEmpty || SensorGroup.all.contains(selection) || model.catalog.item(selection) != nil
+            Text(model.catalog.name(selection)).lineLimit(1).foregroundStyle(known ? Color.primary : Color.red)
         }
         .fixedSize()
     }
