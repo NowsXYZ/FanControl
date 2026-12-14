@@ -57,13 +57,13 @@ final class StatusSource {
                 s.rules = api.rules
                 s.dryRun = api.dryRun
                 s.daemonRunning = true
-                s.problem = api.configError.map { "配置错误: \($0)" } ?? api.lastError.map { "风扇写入失败: \($0)" }
-                if s.problem == nil, let u = api.unknownSensors, !u.isEmpty { s.problem = "未知传感器: \(u.joined(separator: ", "))" }
+                s.problem = api.configError.map { tr("配置错误: ", "Config error: ") + $0 } ?? api.lastError.map { tr("风扇写入失败: ", "Fan write failed: ") + $0 }
+                if s.problem == nil, let u = api.unknownSensors, !u.isEmpty { s.problem = tr("未知传感器: ", "Unknown sensors: ") + u.joined(separator: ", ") }
             } else {
                 // Daemon down: read sensors ourselves so the menu bar still shows temperatures.
                 s.temps = self.reader?.read().groups ?? [:]
                 s.fans = self.fanController?.all() ?? []
-                s.problem = "后台服务未运行，规则不会生效"
+                s.problem = tr("后台服务未运行，规则不会生效", "Background service not running; rules are not applied")
             }
             DispatchQueue.main.async { done(s) }
         }.resume()

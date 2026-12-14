@@ -31,9 +31,9 @@ enum HelperService {
             fallthrough
         case .requiresApproval:
             SMAppService.openSystemSettingsLoginItems()
-            return "请在 系统设置 › 通用 › 登录项与扩展 中允许 FanControl 的后台项目，规则才会生效。"
+            return tr("请在 系统设置 › 通用 › 登录项与扩展 中允许 FanControl 的后台项目，规则才会生效。", "Allow FanControl in System Settings › General › Login Items & Extensions so your rules can take effect.")
         @unknown default:
-            return "后台服务状态未知，请检查 系统设置 › 通用 › 登录项与扩展。"
+            return tr("后台服务状态未知，请检查 系统设置 › 通用 › 登录项与扩展。", "The background service is in an unknown state. Check System Settings › General › Login Items & Extensions.")
         }
     }
 

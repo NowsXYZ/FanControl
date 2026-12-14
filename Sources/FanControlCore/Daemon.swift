@@ -116,8 +116,8 @@ public final class Daemon {
         guard config.web.enabled else { return }
         let host = config.web.host, port = opts.portOverride ?? config.web.port
         do {
-            let w = try WebServer(host: host, port: port) { [weak self] path, q in
-                self?.handle(path, q) ?? .init(status: 404, body: Data())
+            let w = try WebServer(host: host, port: port) { [weak self] req in
+                self?.handle(req) ?? .text("gone", status: 500)
             }
             w.start { state in log("dashboard \(state): http://\(host == "0.0.0.0" ? "localhost" : host):\(port)/") }
             web = w
@@ -177,7 +177,7 @@ public final class Daemon {
 
         let fanInfo = fans.all()
         var temps = snap.groups
-        for s in config.rules.flatMap(\.when.sensors) { if let v = values[s] { temps[s] = v } }
+        for s in config.rules.flatMap(\.when.sensors) + config.chartSensors { if let v = values[s] { temps[s] = v } }
         history.append(Sample(t: Date().timeIntervalSince1970, temps: temps, fans: fanInfo.map(\.actual), active: active.map(\.name)))
 
         let views = config.rules.map { RuleView(name: $0.name, when: $0.when.text, fan: $0.fan.text, fans: $0.fans, active: nowActive.contains($0.name) && $0.enabled) }
@@ -250,20 +250,73 @@ public final class Daemon {
 
     private func setStatus(_ f: (inout Status) -> Void) { statusLock.lock(); f(&status); statusLock.unlock() }
 
-    private func handle(_ path: String, _ q: [String: String]) -> WebServer.Response {
-        let enc = JSONEncoder()
-        switch path {
-        case "/", "/index.html":
+    private struct ConfigView: Encodable {
+        let config: Config
+        let path: String
+        let writable: Bool
+        let groups: [String]
+        let sensors: [SensorReading]
+        let fans: [FanInfo]
+    }
+
+    private struct SaveResult: Encodable {
+        var ok: Bool
+        var error: String?
+        var unknownSensors: [String] = []
+        var wouldTrigger: [String] = []
+    }
+
+    private func handle(_ req: WebServer.Request) -> WebServer.Response {
+        switch (req.method, req.path) {
+        case ("GET", "/"), ("GET", "/index.html"):
             return .init(contentType: "text/html; charset=utf-8", body: Data(Dashboard.html.utf8))
-        case "/api/status":
+        case ("GET", "/api/status"):
             statusLock.lock(); let s = status; statusLock.unlock()
-            return .init(body: (try? enc.encode(s)) ?? Data())
-        case "/api/history":
-            let minutes = Double(q["minutes"] ?? "") ?? 60
-            let samples = history.since(Date().timeIntervalSince1970 - minutes * 60)
-            return .init(body: (try? enc.encode(samples)) ?? Data("[]".utf8))
+            return .json(s)
+        case ("GET", "/api/history"):
+            let minutes = Double(req.query["minutes"] ?? "") ?? 60
+            return .json(history.since(Date().timeIntervalSince1970 - minutes * 60))
+        case ("GET", "/api/config"):
+            return queue.sync {
+                statusLock.lock(); let s = status; statusLock.unlock()
+                return .json(ConfigView(config: config, path: opts.configPath,
+                                        writable: FileManager.default.isWritableFile(atPath: opts.configPath),
+                                        groups: SensorReader.groupNames, sensors: s.sensors, fans: s.fans))
+            }
+        case ("POST", "/api/config"):
+            return saveConfig(req.body, dryRun: req.query["dryRun"] == "1")
         default:
-            return .init(status: 404, contentType: "text/plain", body: Data("not found".utf8))
+            return .text("not found", status: 404)
         }
     }
+
+    /// Validate (and unless dryRun, write + apply) a config posted by the dashboard.
+    private func saveConfig(_ body: Data, dryRun: Bool) -> WebServer.Response {
+        var new: Config
+        do { new = try Config.decode(body) } catch {
+            return .json(SaveResult(ok: false, error: (error as? ConfigError)?.detail ?? "\(error)"), status: 422)
+        }
+        return queue.sync {
+            new.web = config.web // the page cannot move the server it is talking to
+            statusLock.lock(); let values = Dictionary(uniqueKeysWithValues: status.sensors.map { ($0.id, $0.value) })
+                .merging(status.temps) { a, _ in a }; statusLock.unlock()
+            var result = SaveResult(ok: true, unknownSensors: new.unknownSensors(in: values))
+            let trial = RuleEngine(rules: new.rules)
+            result.wouldTrigger = trial.step(values).map(\.name)
+            guard !dryRun else { return .json(result) }
+            do {
+                let url = URL(fileURLWithPath: opts.configPath)
+                try new.encoded().write(to: url, options: .atomic)
+                if geteuid() == 0 { chown(opts.configPath, 0, 80); chmod(opts.configPath, 0o664) }
+                log("config saved from dashboard: \(new.rules.count) rule(s)")
+                reloadConfig(force: true)
+                return .json(result)
+            } catch {
+                result.ok = false
+                result.error = "write \(opts.configPath): \(error.localizedDescription)"
+                return .json(result, status: 500)
+            }
+        }
+    }
+
 }

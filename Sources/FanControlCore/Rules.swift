@@ -149,9 +149,11 @@ public struct Config: Codable, Equatable {
     /// Fan speed when no rule is active: nil = hand back to macOS ("auto").
     public var idle: FanTarget?
     public var web = WebConfig()
+    /// Extra raw sensor ids (e.g. "smc:Tp01") recorded for the chart, besides the groups.
+    public var chartSensors: [String] = []
     public var rules: [Rule] = []
 
-    enum Keys: String, CodingKey { case interval, historyHours, idle, web, rules }
+    enum Keys: String, CodingKey { case interval, historyHours, idle, web, chartSensors, rules }
     public init() {}
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: Keys.self)
@@ -160,7 +162,11 @@ public struct Config: Codable, Equatable {
         if (try? c.decode(String.self, forKey: .idle)) == "auto" { idle = nil }
         else { idle = try c.decodeIfPresent(FanTarget.self, forKey: .idle) }
         web = try c.decodeIfPresent(WebConfig.self, forKey: .web) ?? WebConfig()
+        chartSensors = try c.decodeIfPresent([String].self, forKey: .chartSensors) ?? []
         rules = try c.decodeIfPresent([Rule].self, forKey: .rules) ?? []
+        if let blank = rules.firstIndex(where: { $0.name.trimmingCharacters(in: .whitespaces).isEmpty }) {
+            throw DecodingError.dataCorruptedError(forKey: .rules, in: c, debugDescription: "rule #\(blank + 1) needs a name")
+        }
         guard interval >= 1 else { throw DecodingError.dataCorruptedError(forKey: .interval, in: c, debugDescription: "interval must be >= 1") }
         let names = rules.map(\.name)
         if let dup = names.first(where: { n in names.filter { $0 == n }.count > 1 }) {
@@ -173,13 +179,27 @@ public struct Config: Codable, Equatable {
         try c.encode(historyHours, forKey: .historyHours)
         if let idle { try c.encode(idle, forKey: .idle) } else { try c.encode("auto", forKey: .idle) }
         try c.encode(web, forKey: .web)
+        if !chartSensors.isEmpty { try c.encode(chartSensors, forKey: .chartSensors) }
         try c.encode(rules, forKey: .rules)
     }
 
     public static func load(_ path: String) throws -> Config {
-        let data = try Data(contentsOf: URL(fileURLWithPath: path))
+        try decode(Data(contentsOf: URL(fileURLWithPath: path)), path: path)
+    }
+
+    public static func decode(_ data: Data, path: String = "request") throws -> Config {
         do { return try JSONDecoder().decode(Config.self, from: data) }
         catch let e as DecodingError { throw ConfigError(path: path, detail: e.readable) }
+        catch { throw ConfigError(path: path, detail: "invalid JSON: \(error.localizedDescription)") }
+    }
+
+    /// Pretty JSON as written to disk (keys in a human-friendly order, UTF-8 unescaped).
+    public func encoded() throws -> Data {
+        let enc = JSONEncoder()
+        enc.outputFormatting = [.prettyPrinted, .withoutEscapingSlashes]
+        var d = try enc.encode(self)
+        d.append(0x0a)
+        return d
     }
 
     /// Sensor names referenced by enabled rules that are missing from `values`.

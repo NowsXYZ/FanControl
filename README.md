@@ -4,14 +4,16 @@ Mac mini / MacBook 温度监控 + 规则化风扇控制（Apple Silicon 与 Inte
 
 - 读取 **CPU / GPU / SSD / 电池** 温度（SMC + IOHID 传感器）
 - 规则：`当 X 温度超过 A 时风扇转到某转速，降到 B 为止才恢复`，条件支持 **或 (`any`) / 与 (`all`)** 任意嵌套
-- 每 10 秒采样一次（可配置），在面板里画温度 + 风扇转速曲线，保留 24 小时
+- 每 10 秒采样一次（可配置），在面板里画温度 + 风扇转速曲线，保留 24 小时；可只看选中的设备，也能把任意单个传感器加进图表
+- 面板分“图表 / 规则”两个页签，规则可以直接在页面里编辑（或/与 条件组、开始/恢复温度、转速），保存即生效
+- 中文 / English，默认跟随系统，可在菜单栏 Language / 语言 切换
 - 菜单栏风扇图标：显示 CPU 温度；规则生效时图标变橙色
 - 关闭主窗口后 Dock 图标消失，只留菜单栏图标；后台服务（root）继续执行规则
 - 从 GitHub Releases 自动更新
 
 ## 安装
 
-1. 从 [Releases](https://github.com/ifconfiger/FanControl/releases/latest) 下载 `FanControl-x.y.z.dmg`，把 FanControl 拖入“应用程序”并打开。
+1. 从 [Releases](https://github.com/NowsXYZ/FanControl/releases/latest) 下载 `FanControl-x.y.z.dmg`，把 FanControl 拖入“应用程序”并打开。
 2. 首次运行会打开 **系统设置 › 通用 › 登录项与扩展**，在“允许在后台”里打开 FanControl（风扇控制服务需要 root）。
 3. 完成。之后的版本自动更新（见下）。
 

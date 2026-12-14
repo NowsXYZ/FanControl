@@ -10,7 +10,7 @@ import Security
 /// or when the app quits. The root daemon notices its binary changed and restarts itself.
 @MainActor
 final class UpdateController {
-    static let repo = "ifconfiger/FanControl"
+    static let repo = "NowsXYZ/FanControl"
     private static let checkInterval: TimeInterval = 6 * 3600
     private static let lastCheckKey = "lastUpdateCheck"
     static let autoUpdateKey = "autoUpdate"
@@ -65,24 +65,24 @@ final class UpdateController {
             UserDefaults.standard.set(Date(), forKey: Self.lastCheckKey)
             let current = Self.currentVersion ?? "0"
             guard Self.isNewer(release.version, than: current) else {
-                if userInitiated { alert("已是最新版本", "FanControl \(current) 是最新版本。") }
+                if userInitiated { alert(tr("已是最新版本", "You're up to date"), tr("FanControl \(current) 是最新版本。", "FanControl \(current) is the latest version.")) }
                 return
             }
             guard Self.canReplaceRunningApp else { throw UpdateError.notInstallable }
             if staged?.version != release.version { try await stage(release) }
             guard userInitiated else { return }
             let prompt = NSAlert()
-            prompt.messageText = "FanControl \(release.version) 已准备好安装"
-            prompt.informativeText = "当前版本 \(current)。也可以稍后：关闭主窗口或退出 App 时会自动安装。"
-            prompt.addButton(withTitle: "安装并重启")
-            prompt.addButton(withTitle: "稍后")
+            prompt.messageText = tr("FanControl \(release.version) 已准备好安装", "FanControl \(release.version) is ready to install")
+            prompt.informativeText = tr("当前版本 \(current)。也可以稍后：关闭主窗口或退出 App 时会自动安装。", "You have version \(current). It also installs automatically when the window is closed or the app quits.")
+            prompt.addButton(withTitle: tr("安装并重启", "Install and Relaunch"))
+            prompt.addButton(withTitle: tr("稍后", "Later"))
             if prompt.runModal() == .alertFirstButtonReturn { installStaged(relaunch: true) }
         } catch UpdateError.notInstallable {
             guard userInitiated else { return }
-            alert("无法安装更新", UpdateError.notInstallable.localizedDescription)
+            alert(tr("无法安装更新", "Couldn't install the update"), UpdateError.notInstallable.localizedDescription)
             NSWorkspace.shared.open(URL(string: "https://github.com/\(Self.repo)/releases/latest")!)
         } catch {
-            if userInitiated { alert("检查更新失败", error.localizedDescription) }
+            if userInitiated { alert(tr("检查更新失败", "Couldn't check for updates"), error.localizedDescription) }
         }
     }
 
@@ -115,7 +115,7 @@ final class UpdateController {
         let (data, response) = try await URLSession.shared.data(for: request)
         guard let http = response as? HTTPURLResponse, http.statusCode == 200 else {
             let code = (response as? HTTPURLResponse)?.statusCode ?? 0
-            throw NSError(domain: "FanControl", code: 5, userInfo: [NSLocalizedDescriptionKey: "GitHub 返回 HTTP \(code)。"])
+            throw NSError(domain: "FanControl", code: 5, userInfo: [NSLocalizedDescriptionKey: tr("GitHub 返回 HTTP \(code)。", "GitHub returned HTTP \(code).")])
         }
         return try JSONDecoder().decode(Release.self, from: data)
     }
@@ -145,12 +145,12 @@ final class UpdateController {
 
         var errorDescription: String? {
             switch self {
-            case .noPackage: return "该版本没有可安装的 dmg。"
-            case .download: return "下载失败。"
-            case .extract: return "无法打开下载的 dmg。"
-            case .invalidBundle: return "下载的 App 与当前 App 的标识或版本不一致。"
-            case .signature: return "下载的 App 不是同一开发者签名的，已拒绝安装。"
-            case .notInstallable: return "FanControl 无法在当前位置替换自身。请从 GitHub 下载新版本并拖入“应用程序”。"
+            case .noPackage: return tr("该版本没有可安装的 dmg。", "This release has no dmg to install.")
+            case .download: return tr("下载失败。", "The download failed.")
+            case .extract: return tr("无法打开下载的 dmg。", "The downloaded dmg couldn't be opened.")
+            case .invalidBundle: return tr("下载的 App 与当前 App 的标识或版本不一致。", "The downloaded app doesn't match this app's identity or version.")
+            case .signature: return tr("下载的 App 不是同一开发者签名的，已拒绝安装。", "The downloaded app isn't signed by the same developer, so it was not installed.")
+            case .notInstallable: return tr("FanControl 无法在当前位置替换自身。请从 GitHub 下载新版本并拖入“应用程序”。", "FanControl can't replace itself in its current location. Download the new version from GitHub and move it to Applications.")
             }
         }
     }
