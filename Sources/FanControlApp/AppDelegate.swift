@@ -22,7 +22,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationDidFinishLaunching(_ note: Notification) {
-        // The menu bar process never has a Dock icon or windows; the dashboard is its own process.
+        // The menu bar process never has a Dock icon or windows (LSUIElement keeps it out of the Dock
+        // from launch); the dashboard is its own process and turns itself into a regular app.
         NSApp.setActivationPolicy(.accessory)
         DistributedNotificationCenter.default().addObserver(forName: DashboardIPC.quitAll, object: nil, queue: .main) { _ in
             MainActor.assumeIsolated { NSApp.terminate(nil) }
