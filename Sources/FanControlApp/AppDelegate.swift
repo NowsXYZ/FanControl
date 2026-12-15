@@ -117,7 +117,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             button.title = ""
         }
         // Tint the template glyph orange while a rule is driving the fan.
-        button.contentTintColor = status.active.isEmpty ? nil : .systemOrange
+        // Only touch it on change: assigning contentTintColor (even nil) can opt the button out of the
+        // menu bar's automatic light/dark styling.
+        let tint: NSColor? = status.active.isEmpty ? nil : .systemOrange
+        if button.contentTintColor != tint { button.contentTintColor = tint }
     }
 
     private func item(_ title: String, _ action: Selector? = nil, key: String = "") -> NSMenuItem {

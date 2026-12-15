@@ -42,10 +42,21 @@ enum FanGlyph {
     }
 
     /// Template image for the menu bar (adapts to light/dark and highlight automatically).
-    static func menuBarImage(size: CGFloat = 18) -> NSImage {
-        let img = NSImage(size: NSSize(width: size, height: size), flipped: false) { r in
-            draw(in: r.insetBy(dx: 0.5, dy: 0.5), color: .black)
-            return true
+    /// Rendered into real bitmaps (1x and 2x): a drawing-handler image can lose its template flag in
+    /// the menu bar and then shows black on a dark menu bar instead of following its appearance.
+    static func menuBarImage(size: CGFloat = 16) -> NSImage {
+        let img = NSImage(size: NSSize(width: size, height: size))
+        for scale in [1, 2] {
+            let px = Int(size) * scale
+            guard let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: px, pixelsHigh: px, bitsPerSample: 8,
+                                             samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+                                             colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0) else { continue }
+            rep.size = img.size
+            NSGraphicsContext.saveGraphicsState()
+            NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
+            draw(in: CGRect(origin: .zero, size: img.size).insetBy(dx: 0.5, dy: 0.5), color: .black)
+            NSGraphicsContext.restoreGraphicsState()
+            img.addRepresentation(rep)
         }
         img.isTemplate = true
         return img

@@ -12,6 +12,9 @@ struct RuleCard: View {
     let onDelete: () -> Void
     let onDuplicate: () -> Void
 
+    @FocusState private var naming: Bool
+    @State private var hovering = false
+
     private var valid: Bool { problems.isEmpty }
 
     var body: some View {
@@ -22,7 +25,22 @@ struct RuleCard: View {
                     .toggleStyle(.switch).labelsHidden().controlSize(.small)
                     .disabled(!valid)
                     .help(valid ? "" : tr("规则有问题，修正后才能启用", "Fix this rule before turning it on"))
-                TextField(tr("规则名称", "Rule name"), text: $draft.name).textFieldStyle(.plain).font(.headline)
+                // Click the name (or the pencil, or Rename in the menu) to rename; Return or clicking away finishes.
+                TextField(tr("规则名称", "Rule name"), text: $draft.name)
+                    .textFieldStyle(.plain).font(.headline)
+                    .focused($naming)
+                    .onSubmit { naming = false }
+                    .padding(.horizontal, 4).padding(.vertical, 2)
+                    .background(RoundedRectangle(cornerRadius: 4)
+                        .strokeBorder(naming ? Color.accentColor : hovering ? Color(nsColor: .separatorColor) : .clear))
+                    .onHover { hovering = $0 }
+                    .fixedSize()
+                    .help(tr("点击改名", "Click to rename"))
+                if !naming {
+                    Button { naming = true } label: { Image(systemName: "pencil") }
+                        .buttonStyle(.borderless).foregroundStyle(.secondary)
+                        .help(tr("重命名", "Rename"))
+                }
                 Spacer()
                 if !valid {
                     Badge(text: tr("无法启用", "Can't turn on"), color: .red)
@@ -32,6 +50,7 @@ struct RuleCard: View {
                     Badge(text: tr("保存后会立即生效", "Would apply now"), color: .orange)
                 }
                 Menu {
+                    Button(tr("重命名", "Rename")) { naming = true }
                     Button(tr("复制", "Duplicate"), action: onDuplicate)
                     Button(tr("删除", "Delete"), role: .destructive, action: onDelete)
                 } label: { Image(systemName: "ellipsis.circle") }
