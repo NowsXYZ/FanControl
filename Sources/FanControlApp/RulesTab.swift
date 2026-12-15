@@ -16,7 +16,7 @@ struct RulesTab: View {
     @State private var settingsOpen = false
 
     var body: some View {
-        if let base, let draft = Binding($draft) {
+        if let base, let draft = Binding(unwrapping: $draft) {
             content(draft, base: base)
         } else {
             VStack {
@@ -38,7 +38,7 @@ struct RulesTab: View {
 
         return VStack(spacing: 10) {
             modeBar(draft)
-            if let speed = Binding(draft.fixed) { fixedCard(speed) }
+            if let speed = Binding(unwrapping: draft.fixed) { fixedCard(speed) }
             ScrollView {
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 440), spacing: 10, alignment: .top)], spacing: 10) {
                     ForEach(draft.rules) { $rule in
@@ -125,7 +125,7 @@ struct RulesTab: View {
                     Text(tr("保持一个最低转速", "Keep a minimum speed")).tag(false)
                 }
                 .pickerStyle(.radioGroup)
-                if let speed = Binding(idle) {
+                if let speed = Binding(unwrapping: idle) {
                     HStack(spacing: 8) { SpeedControl(speed: speed, fan: model.status?.fans.first) }
                 }
             }

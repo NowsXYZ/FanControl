@@ -27,3 +27,14 @@ extension Binding where Value == Double {
         Binding(get: { wrappedValue }, set: { wrappedValue = ($0 / step).rounded() * step })
     }
 }
+
+extension Binding {
+    /// Like `Binding(_: Binding<Value?>)`, without its force unwrap: SwiftUI may update a view that
+    /// still holds the binding once more after the optional became nil (e.g. switching out of fixed
+    /// speed), which crashes the built-in one. This one reads the last known value then, and drops writes.
+    init?(unwrapping base: Binding<Value?>) {
+        guard let initial = base.wrappedValue else { return nil }
+        self.init(get: { base.wrappedValue ?? initial },
+                  set: { if base.wrappedValue != nil { base.wrappedValue = $0 } })
+    }
+}
