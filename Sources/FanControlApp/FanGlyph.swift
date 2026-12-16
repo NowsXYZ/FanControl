@@ -44,7 +44,9 @@ enum FanGlyph {
     /// Template image for the menu bar (adapts to light/dark and highlight automatically).
     /// Rendered into real bitmaps (1x and 2x): a drawing-handler image can lose its template flag in
     /// the menu bar and then shows black on a dark menu bar instead of following its appearance.
-    static func menuBarImage(size: CGFloat = 16) -> NSImage {
+    /// With `color`, the glyph is drawn in that color and is not a template (used to flag an active rule:
+    /// on macOS 26 a tinted status button drops out of the menu bar's light/dark styling and shows black).
+    static func menuBarImage(size: CGFloat = 16, color: NSColor? = nil) -> NSImage {
         let img = NSImage(size: NSSize(width: size, height: size))
         for scale in [1, 2] {
             let px = Int(size) * scale
@@ -54,11 +56,11 @@ enum FanGlyph {
             rep.size = img.size
             NSGraphicsContext.saveGraphicsState()
             NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
-            draw(in: CGRect(origin: .zero, size: img.size).insetBy(dx: 0.5, dy: 0.5), color: .black)
+            draw(in: CGRect(origin: .zero, size: img.size).insetBy(dx: 0.5, dy: 0.5), color: color ?? .black)
             NSGraphicsContext.restoreGraphicsState()
             img.addRepresentation(rep)
         }
-        img.isTemplate = true
+        img.isTemplate = color == nil
         return img
     }
 

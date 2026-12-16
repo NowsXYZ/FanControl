@@ -12,6 +12,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var status = LiveStatus()
     private var timer: Timer?
     private let updater = UpdateController()
+    private var showingActiveGlyph = false
+    private static let idleGlyph = FanGlyph.menuBarImage()
+    private static let activeGlyph = FanGlyph.menuBarImage(color: .systemOrange)
 
     private static let showTempKey = "showTemperatureInMenuBar"
     private static let loginAgent = "xyz.nows.fancontrol.agent.plist"
@@ -32,7 +35,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             MainActor.assumeIsolated { self?.updater.checkForUpdates() }
         }
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
-        statusItem.button?.image = FanGlyph.menuBarImage()
+        statusItem.button?.image = Self.idleGlyph
         statusItem.button?.imagePosition = .imageLeading
         statusItem.button?.toolTip = "FanControl"
         rebuildMenu()
@@ -116,11 +119,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         } else {
             button.title = ""
         }
-        // Tint the template glyph orange while a rule is driving the fan.
-        // Only touch it on change: assigning contentTintColor (even nil) can opt the button out of the
-        // menu bar's automatic light/dark styling.
-        let tint: NSColor? = status.active.isEmpty ? nil : .systemOrange
-        if button.contentTintColor != tint { button.contentTintColor = tint }
+        // Orange glyph while a rule is driving the fan, else the template glyph that follows the menu bar.
+        // Swap images rather than set contentTintColor: a tinted status button leaves the menu bar's
+        // automatic light/dark styling on macOS 26 and renders black on a dark menu bar.
+        let active = !status.active.isEmpty
+        if active != showingActiveGlyph {
+            showingActiveGlyph = active
+            button.image = active ? Self.activeGlyph : Self.idleGlyph
+        }
     }
 
     private func item(_ title: String, _ action: Selector? = nil, key: String = "") -> NSMenuItem {
